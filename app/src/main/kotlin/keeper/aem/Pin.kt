@@ -1354,7 +1354,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         }
     }
 
-    private fun done(flash: Boolean) {
+    private fun done(flash: Boolean = true) {
         if (!attached) return
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         if (flash) view.flash()
