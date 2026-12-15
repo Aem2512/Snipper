@@ -16,8 +16,8 @@ android {
         applicationId = "keeper.aem"
         minSdk = 31
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.5.0-beta.5"
+        versionCode = 32
+        versionName = "0.5.0-beta.6"
     }
     buildTypes {
         release {

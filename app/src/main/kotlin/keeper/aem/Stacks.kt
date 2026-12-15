@@ -246,7 +246,7 @@ internal fun KeeperService.saveAll(group: List<Pin>, dock: SnipDock?, hx: Float,
     val target = dock?.centerOf(SnipDock.Drop.SAVE)
     val results = HashMap<Pin, Boolean>()
     group.forEach { p ->
-        p.save { ok ->
+        p.save(flash = false) { ok ->
             results[p] = ok
             if (results.size < group.size) return@save
             val saved = group.filter { results[it] == true }

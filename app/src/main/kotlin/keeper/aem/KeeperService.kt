@@ -37,6 +37,12 @@ class KeeperService : AccessibilityService() {
     internal lateinit var store: PinStore
     internal val pins = mutableListOf<Pin>()
 
+    /** Where snips are drawn while they animate. */
+    internal val stage by lazy { MorphStage(this) }
+
+    /** The bubbles of the snip being dragged; a second dragged snip gets none. */
+    internal var activeDock: SnipDock? = null
+
     private var crop: CropOverlay? = null
     private var edge: EdgeHandle? = null
     private var capturing = false
@@ -106,6 +112,7 @@ class KeeperService : AccessibilityService() {
         if (instance !== this) return
         // The frozen screenshot no longer matches the screen after a rotation.
         crop?.dismissNow()
+        stage.removeNow()
         pins.forEach { it.onScreenChanged() }
         edge?.place()
     }
@@ -122,6 +129,7 @@ class KeeperService : AccessibilityService() {
         capturing = false
         pins.forEach { it.detach() }
         pins.clear()
+        stage.removeNow()
         try {
             accessibilityButtonController.unregisterAccessibilityButtonCallback(buttonCallback)
         } catch (_: Exception) {

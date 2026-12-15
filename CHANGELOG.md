@@ -7,6 +7,12 @@
 
 
 
+## 0.5.0-beta.6
+- Resizing, stacking, flicking and saving no longer sway or jump: snips are drawn on one still layer while they animate, so their windows never move under the picture.
+- The snip you hold over another now glows itself, with a wider glow and rings of halftone dots that ripple gently.
+- Saving: no white flash. The snip is sucked into the Save bubble like a vacuum cleaner: it slides in whole and narrows only at the nozzle.
+- Trash smoke: three cloud styles (puffy, slim with swirls, round curls), fewer clouds, 24 frames a second, each unfolding like folded paper; about a second long.
+- Dragging two snips at once shows only one set of bubbles.
 ## 0.5.0-beta.5
 - Comfortable Size (was Original Size): a small snip grows and a big one shrinks to a size that suits your screen; tap again to go back.
 - The long-press menu now has Copy, Share, Comfortable Size, Opacity and Click-Through. Save can be added back in Buttons.

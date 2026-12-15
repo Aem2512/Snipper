@@ -161,6 +161,9 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
 
     val empty get() = targets.isEmpty()
 
+    /** Still on screen (or about to be). */
+    val live get() = !gone
+
     private val window = FrameLayout(svc).apply {
         clipChildren = false
     }
