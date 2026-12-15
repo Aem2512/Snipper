@@ -32,15 +32,15 @@ import java.util.function.IntConsumer;
 import javax.net.ssl.HttpsURLConnection;
 
 /**
- * In-app updates from this app's GitHub releases. The only thing Trace ever uses the internet
+ * In-app updates from this app's GitHub releases. The only thing Snipper ever uses the internet
  * for. No notifications: results show on the Updates page. A downloaded APK is installed only when
  * it is the same app, newer, and signed with the same key as the installed one.
  */
 final class Updater {
     private Updater() {}
 
-    private static final String API = "https://api.github.com/repos/Aem2512/Trace/releases/latest";
-    private static final String WEB = "https://github.com/Aem2512/Trace";
+    private static final String API = "https://api.github.com/repos/Aem2512/Snipper/releases/latest";
+    private static final String WEB = "https://github.com/Aem2512/Snipper";
     private static final int JOB_ID = 4242;
 
     static final String[] KEYS = {"updLatest", "updNotes", "updUrl", "updChecked", "updTaps"};   // not settings: never backed up
@@ -107,7 +107,7 @@ final class Updater {
     /**
      * When GitHub's API says no (it answers about 60 checks an hour from one network), the public
      * releases page still answers: /releases/latest redirects to /releases/tag/v(version). The APK
-     * name follows the release workflow (Trace-(version).apk); notes are kept only for the same version.
+     * name follows the release workflow (Snipper-(version).apk); notes are kept only for the same version.
      */
     private static String checkPage(Context c) {
         HttpsURLConnection con = null;
@@ -116,7 +116,7 @@ final class Updater {
             con.setInstanceFollowRedirects(false);
             con.setConnectTimeout(15000);
             con.setReadTimeout(15000);
-            con.setRequestProperty("User-Agent", "Trace-Updater");
+            con.setRequestProperty("User-Agent", "Snipper-Updater");
             String loc = con.getHeaderField("Location");
             int i = loc == null ? -1 : loc.lastIndexOf("/tag/");
             if (i < 0) return null;
@@ -125,7 +125,7 @@ final class Updater {
             SharedPreferences.Editor e = Prefs.sp(c).edit()
                     .putString("updLatest", tag)
                     .putLong("updChecked", System.currentTimeMillis())
-                    .putString("updUrl", WEB + "/releases/download/v" + tag + "/Trace-" + tag + ".apk");
+                    .putString("updUrl", WEB + "/releases/download/v" + tag + "/Snipper-" + tag + ".apk");
             if (!tag.equals(latest(c))) e.putString("updNotes", "");
             e.apply();
             return tag;
@@ -144,7 +144,7 @@ final class Updater {
             con.setConnectTimeout(15000);
             con.setReadTimeout(15000);
             con.setRequestProperty("Accept", "application/vnd.github+json");
-            con.setRequestProperty("User-Agent", "Trace-Updater");
+            con.setRequestProperty("User-Agent", "Snipper-Updater");
             if (con.getResponseCode() != 200) return checkPage(c);   // the API refused (hourly limit): ask the page
             JSONObject j;
             try (InputStream in = con.getInputStream()) { j = new JSONObject(readAll(in, 1024 * 1024)); }
@@ -189,7 +189,7 @@ final class Updater {
             con.setInstanceFollowRedirects(true);
             con.setConnectTimeout(15000);
             con.setReadTimeout(30000);
-            con.setRequestProperty("User-Agent", "Trace-Updater");
+            con.setRequestProperty("User-Agent", "Snipper-Updater");
             if (con.getResponseCode() != 200) return null;
             long total = con.getContentLengthLong(), done = 0;
             int last = -1;
@@ -245,7 +245,7 @@ final class Updater {
                 c.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Throwable ignored) {}
-            return "Allow Trace to install apps, then tap again";
+            return "Allow Snipper to install apps, then tap again";
         }
         try {
             PackageInstaller pi = pm.getPackageInstaller();
@@ -289,7 +289,7 @@ final class Updater {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             android.app.Notification n = new android.app.Notification.Builder(c, "updates")
                     .setSmallIcon(R.drawable.ic_pin)
-                    .setContentTitle("Trace " + v + " is available")
+                    .setContentTitle("Snipper " + v + " is available")
                     .setContentText("Tap to see what's new and install it.")
                     .setContentIntent(open)
                     .setAutoCancel(true)
@@ -316,7 +316,7 @@ final class Updater {
         schedule(c, true);
     }
 
-    /** (Re)schedules the quiet background check. Called when Settings opens and when Trace's service starts. */
+    /** (Re)schedules the quiet background check. Called when Settings opens and when Snipper's service starts. */
     static void schedule(Context c, boolean force) {
         try {
             JobScheduler js = c.getSystemService(JobScheduler.class);

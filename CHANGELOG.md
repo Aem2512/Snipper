@@ -7,6 +7,15 @@
 
 
 
+## 0.5.0-beta.4
+- Trace is now called Snipper. The Snip shortcut and the app-list entry are just called Snip. Saved snips go to Pictures/Snipper.
+- Stack snips: drag a snip onto another. The snips behind are fitted inside the top one, whatever their shape, and peek out above it, so every one stays visible (the three most recent show). Drag the top to move the whole stack; flick it left or right to bring the next snip forward at its own size. Long-press, then Unstack, to spread them out again.
+- Original Size (button or double-tap) now animates in one smooth spring instead of stepping.
+- Dragging a snip no longer stutters while the buttons come up: their glass blur is prepared once in the background.
+- QR now sits left of Save at the bottom. The buttons rise out of a soft blur and sharpen as they settle, with motion blur while they move, and their area is taller so they are never cut off.
+- A single snip (or a stack's top) has only its soft shadow, no edge line; the snips behind a stack's top get a thin light edge, exactly on the picture's edge.
+- Fixed: with Shadow off, a cut-off dark shadow still showed around snips.
+- Crop screen: the dark part is also blurred, so only the selected area stays sharp. New selection style, Corner Brackets. The guidelines are fainter in the handle style.
 ## 0.5.0-beta.3
 - Resize the selected area with two fingers, anywhere on the screen. Useful when its edges are at the screen edge, where Android's Back gesture takes over.
 - Dropping a snip on Save now saves it and closes it.

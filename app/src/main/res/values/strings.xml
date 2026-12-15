@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Trace</string>
-    <string name="tile_label">Trace</string>
+    <string name="app_name">Snipper</string>
+    <string name="tile_label">Snipper</string>
     <string name="snip_label">Snip</string>
-    <string name="snip_app">Trace Snip</string>
-    <string name="a11y_desc">Trace takes a screenshot only when you start a snip (tile, shortcut, side key or edge handle), so you can pin part of the screen on top of everything. It does not read screen content, and snips never leave your phone.</string>
+    <string name="snip_app">Snip</string>
+    <string name="a11y_desc">Snipper takes a screenshot only when you start a snip (tile, shortcut, side key or edge handle), so you can pin part of the screen on top of everything. It does not read screen content, and snips never leave your phone.</string>
 </resources>

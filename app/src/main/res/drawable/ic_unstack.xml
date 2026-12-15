@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unstack: two cards spreading apart. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,3h9a2,2 0,0 1,2 2v7a2,2 0,0 1,-2 2H5a2,2 0,0 1,-2 -2V5a2,2 0,0 1,2 -2zM5,5v7h9V5H5zM18,8.5h1a2,2 0,0 1,2 2V19a2,2 0,0 1,-2 2h-8.5a2,2 0,0 1,-2 -2v-1h2v1H19v-8.5h-1z" />
+</vector>

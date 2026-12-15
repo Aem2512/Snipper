@@ -38,8 +38,11 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
     private val g = Glass(svc)
     private val size = svc.dp(56f)
     private val gap = svc.dp(28f)
-    private val height = svc.dp(132f).roundToInt()
-    private val restTop = height - size - svc.dp(16f)
+    // Tall and reaching the bottom of the screen, so buttons rising from below (and lifting,
+    // growing, blurring) are never cut by the window's edge. They rest where they always did:
+    // 56 dp above the bottom.
+    private val height = svc.dp(240f).roundToInt()
+    private val restTop = height - size - svc.dp(56f)
 
     private inner class Target(val drop: Drop, icon: Int, val idleInk: Int, val fill: Int) {
         val root = FrameLayout(svc)
@@ -49,7 +52,19 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
         val icon = ImageView(svc)
         var left = 0f
         var on = false
-        val lift = spring(DynamicAnimation.TRANSLATION_Y, 0f)
+        /** Blur while appearing (sharpens as it settles) plus motion blur along its vertical speed. */
+        var revealBlur = 0f
+        var motionBlur = 0f
+        val lift = spring(DynamicAnimation.TRANSLATION_Y, 0f).apply {
+            addUpdateListener { _, _, v ->
+                motionBlur = kotlin.math.min(svc.dp(9f), kotlin.math.abs(v) * 0.012f)
+                applyBlur()
+            }
+            addEndListener { _, _, _, _ ->
+                motionBlur = 0f
+                applyBlur()
+            }
+        }
         val sx = spring(DynamicAnimation.SCALE_X, 1f)
         val sy = spring(DynamicAnimation.SCALE_Y, 1f)
 
@@ -101,6 +116,14 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
             icon.imageTintList = ColorStateList.valueOf(if (value) Color.WHITE else idleInk)
         }
 
+        fun applyBlur() {
+            val ry = revealBlur + motionBlur
+            root.setRenderEffect(
+                if (ry < 0.5f) null
+                else RenderEffect.createBlurEffect(max(revealBlur, 0.1f), ry, Shader.TileMode.DECAL)
+            )
+        }
+
         fun cancel() {
             lift.cancel()
             sx.cancel()
@@ -109,8 +132,8 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
     }
 
     private val targets = buildList {
-        if (Prefs.on(svc, Prefs.BTN_SAVE)) add(Target(Drop.SAVE, R.drawable.ic_save, g.ink, 0xFF34C759.toInt()))
         if (hasQr && Prefs.on(svc, Prefs.BTN_QR)) add(Target(Drop.QR, R.drawable.ic_link, g.accent, g.accent))
+        if (Prefs.on(svc, Prefs.BTN_SAVE)) add(Target(Drop.SAVE, R.drawable.ic_save, g.ink, 0xFF34C759.toInt()))
         if (Prefs.on(svc, Prefs.BTN_CLOSE)) add(Target(Drop.CLOSE, R.drawable.ic_close, g.red, g.red))
     }
 
@@ -128,25 +151,20 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
     /** Holding the snip on Close with several on screen turns it into Close All. */
     private val armAll = Runnable { showCloseAll() }
 
-    /** Adds the buttons; [shot] is the screen right before (for the blur), [snip] where the snip was in it. */
-    fun show(shot: Bitmap?, snip: RectF) {
+    /**
+     * Adds the buttons; [small] is the screen right before, already shrunk and blurred (see
+     * [blurredSmall]), [snip] where the snip was in it.
+     */
+    fun show(small: Bitmap?, snip: RectF) {
         if (gone || empty) {
-            shot?.recycle()
+            small?.recycle()
             return
         }
         val s = svc.screenSize()
         screenW = s.x
-        top = s.y - svc.dp(40f).roundToInt() - height
+        top = s.y - height
         val total = targets.size * size + (targets.size - 1) * gap
         var x = (s.x - total) / 2f
-        val small = shot?.let {
-            try {
-                Bitmap.createScaledBitmap(it, max(1, it.width / 3), max(1, it.height / 3), true)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        if (small !== shot) shot?.recycle()
         val px = size.roundToInt()
         targets.forEach { t ->
             t.left = x
@@ -161,8 +179,6 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
                 t.blur.layoutParams = FrameLayout.LayoutParams(s.x, s.y)
                 t.blur.translationX = -x
                 t.blur.translationY = -y
-                val r = svc.dp(22f)
-                t.blur.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
                 t.tint.setBackgroundColor(g.tint)
             }
             x += size + gap
@@ -179,13 +195,29 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
             return
         }
         if (!svc.animOn()) return
+        // SwiftUI-style entrance: each button rises out of a soft, see-through blur and sharpens
+        // into glass as it settles, with motion blur while it moves.
+        val maxBlur = svc.dp(10f)
         targets.forEachIndexed { i, t ->
             t.root.alpha = 0f
             t.root.translationY = svc.dp(40f)
             t.root.scaleX = 0.6f
             t.root.scaleY = 0.6f
-            t.root.animate().alpha(1f).setStartDelay(i * 35L).setDuration(160).setInterpolator(EASE).start()
-            t.moveTo(0f, 1f)
+            t.revealBlur = maxBlur
+            t.applyBlur()
+            val delay = i * 35L
+            t.root.animate().alpha(1f).setStartDelay(delay).setDuration(220).setInterpolator(EASE).start()
+            ValueAnimator.ofFloat(1f, 0f).apply {
+                startDelay = delay
+                duration = 300
+                interpolator = EASE
+                addUpdateListener {
+                    t.revealBlur = maxBlur * (it.animatedValue as Float)
+                    t.applyBlur()
+                }
+                start()
+            }
+            if (delay == 0L) t.moveTo(0f, 1f) else svc.main.postDelayed({ if (!gone) t.moveTo(0f, 1f) }, delay)
         }
     }
 
@@ -279,6 +311,9 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
                 val v = it.animatedValue as Float
                 window.alpha = 1f - v
                 window.translationY = svc.dp(24f) * v
+                // Blurs as it sinks away, the entrance in reverse.
+                val r = svc.dp(8f) * v
+                window.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.DECAL))
             }
             start()
         }

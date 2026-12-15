@@ -5,7 +5,7 @@ import android.net.Uri
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
-/** Backs up and imports every Trace setting as a small JSON file you pick (snips and History are not included). */
+/** Backs up and imports every Snipper setting as a small JSON file you pick (snips and History are not included). */
 object Backup {
     private const val LISTED = "snipInAppList"
 
@@ -24,7 +24,7 @@ object Backup {
             prefs.put(k, o)
         }
         prefs.put(LISTED, JSONObject().put("b", SnipActivity.listed(c)))
-        val root = JSONObject().put("app", "trace").put("version", 1).put("prefs", prefs)
+        val root = JSONObject().put("app", "snipper").put("version", 1).put("prefs", prefs)
         c.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString(2).toByteArray()) } != null
     } catch (_: Throwable) {
         false
@@ -44,7 +44,7 @@ object Backup {
         } ?: false
         if (!ok) return false
         val root = JSONObject(buf.toString("UTF-8"))
-        if (root.optString("app") !in setOf("trace", "keeper")) return false
+        if (root.optString("app") !in setOf("snipper", "trace", "keeper")) return false
         val prefs = root.getJSONObject("prefs")
         val e = Prefs.sp(c).edit()
         for (k in prefs.keys()) {

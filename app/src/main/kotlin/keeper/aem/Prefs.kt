@@ -7,9 +7,9 @@ import android.graphics.BitmapFactory
 import android.graphics.RectF
 import java.io.File
 
-/** Trace's settings. Every switch reads its default from [DEFAULTS]. */
+/** Snipper's settings. Every switch reads its default from [DEFAULTS]. */
 object Prefs {
-    /** Trace on or off (like Ambient's Enabled): off hides every snip and ignores every trigger. */
+    /** Snipper on or off (like Ambient's Enabled): off hides every snip and ignores every trigger. */
     const val ENABLED = "enabled"
 
     /** The first-run Setup Guide was finished (or skipped). */
@@ -49,6 +49,8 @@ object Prefs {
     /** Selection styles: a thin white border, or the border with corner handles. */
     const val STYLE_THIN = 1
     const val STYLE_HANDLES = 2
+    /** Thick corner brackets and mid-edge bars on a thin frame. */
+    const val STYLE_BRACKETS = 3
 
     val DELAYS = listOf(0, 5, 10, 15, 25, 50, 75, 1000)
     val HISTORY_LIMITS = listOf(10, 25, 50, 100, 200)

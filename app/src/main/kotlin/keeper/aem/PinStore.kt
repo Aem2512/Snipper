@@ -20,7 +20,10 @@ data class PinState(
     var scale: Float,
     val baseScale: Float,
     var alpha: Float,
-    var locked: Boolean
+    var locked: Boolean,
+    /** The stack this snip is in (null: on its own), and its place: the highest [stackAt] is on top. */
+    var stack: String? = null,
+    var stackAt: Long = 0L,
 )
 
 /** Pin images live in files/pins/<id>.png; the pin list lives in shared preferences. */
@@ -72,6 +75,8 @@ class PinStore(context: Context) {
                     .put("base", s.baseScale.toDouble())
                     .put("alpha", s.alpha.toDouble())
                     .put("locked", s.locked)
+                    .put("stack", s.stack ?: "")
+                    .put("stackAt", s.stackAt)
             )
         }
         prefs.edit().putString("list", arr.toString()).apply()
@@ -88,7 +93,9 @@ class PinStore(context: Context) {
                 scale = o.getDouble("scale").toFloat(),
                 baseScale = o.getDouble("base").toFloat(),
                 alpha = o.getDouble("alpha").toFloat(),
-                locked = o.getBoolean("locked")
+                locked = o.getBoolean("locked"),
+                stack = o.optString("stack", "").ifEmpty { null },
+                stackAt = o.optLong("stackAt", 0L),
             )
         }
     } catch (_: Exception) {

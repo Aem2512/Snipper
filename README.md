@@ -1,12 +1,12 @@
 <div align="center">
 
-# 📌 Trace
+# 📌 Snipper
 
 **Snip any part of your screen and keep it floating on top of everything.**
 
 A screen-pinning tool for Android in the spirit of the classic jailbreak tweaks: grab a code, a recipe, a map or a chat, and keep it in view while you use any other app.
 
-[![Release](https://img.shields.io/github/v/release/Aem2512/Trace?label=download&color=34C759)](https://github.com/Aem2512/Trace/releases/latest)
+[![Release](https://img.shields.io/github/v/release/Aem2512/Snipper?label=download&color=34C759)](https://github.com/Aem2512/Snipper/releases/latest)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B-0A84FF)
 ![Made for ColorOS](https://img.shields.io/badge/style-ColorOS%2017-8E5CF7)
 
@@ -55,7 +55,7 @@ Copy a verification code from one app and type it into another, keep a recipe on
 **And more**
 - Screenshot delay, copy to clipboard after each snip, and the choice to keep or replace old snips
 - History of past snips with a limit and a delete button
-- In-app updates from GitHub releases, verified against Trace's signing key
+- In-app updates from GitHub releases, verified against Snipper's signing key
 - Settings backup, import and reset, and a global Enabled switch
 
 ## Screenshots
@@ -70,10 +70,10 @@ Copy a verification code from one app and type it into another, keep a recipe on
 
 ## Install
 
-1. Download the latest `Trace-x.y.z.apk` from [Releases](https://github.com/Aem2512/Trace/releases/latest) and install it.
-2. Open Trace. The **Setup Guide** walks you through the rest:
+1. Download the latest `Snipper-x.y.z.apk` from [Releases](https://github.com/Aem2512/Snipper/releases/latest) and install it.
+2. Open Snipper. The **Setup Guide** walks you through the rest:
    - **Allow restricted settings.** Android requires this for apps from outside the Play Store: App Info › ⋮ › Allow restricted settings.
-   - **Turn on Trace's accessibility service.** It takes the screenshot only when you start a snip, and draws snips on top of everything.
+   - **Turn on Snipper's accessibility service.** It takes the screenshot only when you start a snip, and draws snips on top of everything.
    - **Battery: Unrestricted**, plus the background steps for your phone's brand (ColorOS, OxygenOS, realme UI, Samsung One UI, Pixel, Xiaomi, vivo, HONOR and Huawei).
    - **Pick a shortcut.**
 
@@ -83,25 +83,25 @@ Later updates install from **Settings › Updates**.
 
 | Phone | How to start a snip |
 |---|---|
-| Every Android 12+ phone | Quick Settings tile · accessibility button · 2-finger swipe up · hold both volume keys · long-press the Trace icon › Snip |
-| Samsung | Side key › Double press › Open app › **Trace Snip** |
-| Pixel | Quick Tap (back tap) › Open app › **Trace Snip** |
-| Any phone | Optional edge handle, or any automation app that can open **Trace Snip** |
+| Every Android 12+ phone | Quick Settings tile · accessibility button · 2-finger swipe up · hold both volume keys · long-press the Snipper icon › Snip |
+| Samsung | Side key › Double press › Open app › **Snip** |
+| Pixel | Quick Tap (back tap) › Open app › **Snip** |
+| Any phone | Optional edge handle, or any automation app that can open **Snip** |
 
 ## Privacy
 
-- Trace takes a screenshot only when you start a snip. It never reads what's on your screen.
+- Snipper takes a screenshot only when you start a snip. It never reads what's on your screen.
 - Snips, History and QR reading stay on your phone.
-- The only internet use is checking GitHub for Trace updates, which you can turn off.
+- The only internet use is checking GitHub for Snipper updates, which you can turn off.
 
 ## Building
 
-Trace is native Kotlin and Jetpack Compose. The settings screens use [COUI17](https://github.com/TIANLI0/COUI17), a community ColorOS 17 component library, and QR reading uses [ZXing](https://github.com/zxing/zxing).
+Snipper is native Kotlin and Jetpack Compose. The settings screens use [COUI17](https://github.com/TIANLI0/COUI17), a community ColorOS 17 component library, and QR reading uses [ZXing](https://github.com/zxing/zxing).
 
 GitHub Actions builds the app as a module of a pinned COUI17 checkout, then signs and publishes it in a separate job that is the only one with access to the key. See [`.github/workflows/build.yml`](.github/workflows/build.yml). Release notes come from [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
-Trace is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, change and share it. If you share a modified version, it must stay open source under the same license.
+Snipper is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, change and share it. If you share a modified version, it must stay open source under the same license.
 
-Trace was called Keeper before version 0.4.0.
+Snipper was called Keeper before version 0.4.0.

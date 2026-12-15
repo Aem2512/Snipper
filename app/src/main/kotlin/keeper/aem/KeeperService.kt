@@ -46,7 +46,7 @@ class KeeperService : AccessibilityService() {
             if (enabled()) {
                 capture(delayMs = 150, fromShade = false)
             } else {
-                // Switched off: the shortcut opens Trace so it can be switched back on.
+                // Switched off: the shortcut opens Snipper so it can be switched back on.
                 try {
                     startActivity(Intent(this@KeeperService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: Exception) {
@@ -244,12 +244,20 @@ class KeeperService : AccessibilityService() {
             return
         }
         try {
+            // The copy out of the screenshot buffer is big: it runs in the background, so a snip
+            // being dragged never waits for it.
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
-                mainExecutor,
+                io,
                 object : AccessibilityService.TakeScreenshotCallback {
-                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) = done(toBitmap(result))
-                    override fun onFailure(errorCode: Int) = done(null)
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        val b = toBitmap(result)
+                        main.post { done(b) }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        main.post { done(null) }
+                    }
                 }
             )
         } catch (_: Exception) {
@@ -316,7 +324,7 @@ class KeeperService : AccessibilityService() {
 
     fun copyText(text: String) {
         try {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Trace", text))
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Snipper", text))
         } catch (_: Exception) {
         }
     }
@@ -345,8 +353,13 @@ class KeeperService : AccessibilityService() {
         if (!pins.remove(pin)) return
         val id = pin.state.id
         io.execute { store.deleteImage(id) }
+        // The rest of its stack closes up: the next snip takes the top, where this one was.
+        pin.state.stack?.let { layoutStack(it, animate = true, anchor = pin.targetRect()) }
         saveStates()
     }
+
+    /** Window order counter: a window added later is drawn above earlier ones. */
+    internal var zCounter = 0L
 
     fun saveStates() {
         // While switched off the list is empty on purpose: never overwrite the kept snips.
@@ -379,6 +392,10 @@ class KeeperService : AccessibilityService() {
                     val pin = Pin(this, bmp, s)
                     pins += pin
                     pin.attachFromState()
+                }
+                pins.mapNotNull { it.state.stack }.distinct().forEach {
+                    layoutStack(it, animate = false)
+                    fixZ(it)
                 }
                 saveStates()
             }

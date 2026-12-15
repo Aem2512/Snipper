@@ -308,6 +308,16 @@ class CropOverlay(
                 c.drawRect(full, dimPaint)
                 return
             }
+            // The dark part also blurs (fading in with the darkening), so only the area stays sharp.
+            if (blurReady && !blurNode.hasDisplayList()) buildBlur(width, height)
+            if (blurReady && c.isHardwareAccelerated && blurNode.hasDisplayList()) {
+                c.save()
+                c.clipOutRect(s)
+                val layer = c.saveLayerAlpha(full, (dimT * 255).roundToInt())
+                c.drawRenderNode(blurNode)
+                c.restoreToCount(layer)
+                c.restore()
+            }
             c.save()
             c.clipOutRect(s)
             c.drawRect(full, dimPaint)
@@ -315,8 +325,14 @@ class CropOverlay(
 
             val a = (dimT * 255).roundToInt()
             if (grid) {
-                gridLight.alpha = (a * 0.55f).roundToInt()
-                gridDark.alpha = (a * 0.18f).roundToInt()
+                // Faint in the handle and bracket styles, so the lines never hide what you snip.
+                val (light, dark) = when (selStyle) {
+                    Prefs.STYLE_HANDLES -> 0.26f to 0.07f
+                    Prefs.STYLE_BRACKETS -> 0.34f to 0.09f
+                    else -> 0.55f to 0.18f
+                }
+                gridLight.alpha = (a * light).roundToInt()
+                gridDark.alpha = (a * dark).roundToInt()
                 val o = svc.dp(1f)
                 for (i in 1..2) {
                     val gx = s.left + s.width() * i / 3f
@@ -332,6 +348,8 @@ class CropOverlay(
             if (selStyle == Prefs.STYLE_THIN) {
                 border.strokeWidth = svc.dp(1f)
                 c.drawRect(s, border)
+            } else if (selStyle == Prefs.STYLE_BRACKETS) {
+                drawBrackets(c, s, a)
             } else {
                 border.strokeWidth = svc.dp(2f)
                 c.drawRect(s, border)
@@ -344,6 +362,42 @@ class CropOverlay(
             }
 
             if (barT > 0f) drawBar(c, (a * barT).roundToInt())
+        }
+
+        private val bracket = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.WHITE
+            strokeCap = Paint.Cap.SQUARE
+            strokeJoin = Paint.Join.MITER
+        }
+        private val bracketPath = Path()
+
+        /** Style 3: a thin frame with thick L corners and short bars at the middle of each edge, flush outside the frame. */
+        private fun drawBrackets(c: Canvas, s: RectF, a: Int) {
+            border.strokeWidth = svc.dp(1.2f)
+            c.drawRect(s, border)
+            val t = svc.dp(3.5f)
+            bracket.strokeWidth = t
+            bracket.alpha = a
+            val o = t / 2f
+            val l = s.left - o
+            val tp = s.top - o
+            val r = s.right + o
+            val b = s.bottom + o
+            val len = min(svc.dp(22f), min(s.width(), s.height()) / 3f)
+            val bar = min(svc.dp(20f), min(s.width(), s.height()) / 4f) / 2f
+            with(bracketPath) {
+                reset()
+                moveTo(l, tp + len); lineTo(l, tp); lineTo(l + len, tp)
+                moveTo(r - len, tp); lineTo(r, tp); lineTo(r, tp + len)
+                moveTo(r, b - len); lineTo(r, b); lineTo(r - len, b)
+                moveTo(l + len, b); lineTo(l, b); lineTo(l, b - len)
+                moveTo(s.centerX() - bar, tp); lineTo(s.centerX() + bar, tp)
+                moveTo(s.centerX() - bar, b); lineTo(s.centerX() + bar, b)
+                moveTo(l, s.centerY() - bar); lineTo(l, s.centerY() + bar)
+                moveTo(r, s.centerY() - bar); lineTo(r, s.centerY() + bar)
+            }
+            c.drawPath(bracketPath, bracket)
         }
 
         private fun drawBar(c: Canvas, alpha: Int) {
@@ -580,7 +634,7 @@ class CropOverlay(
                         animatePress(true)
                         return true
                     }
-                    // Holding still dismisses Trace.
+                    // Holding still dismisses Snipper.
                     postDelayed(longPress, longPressMs)
                     if (s == null) {
                         mode = CREATE

@@ -1,6 +1,7 @@
 package keeper.aem
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
@@ -65,7 +66,7 @@ internal fun Context.dur(ms: Long): Long = if (Prefs.on(this, Prefs.ANIM)) ms el
 
 internal fun Context.animOn(): Boolean = Prefs.on(this, Prefs.ANIM)
 
-/** ColorOS glass colours for Trace's floating buttons, following the phone's light or dark mode. */
+/** ColorOS glass colours for Snipper's floating buttons, following the phone's light or dark mode. */
 internal class Glass(c: Context) {
     val night = (c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -92,4 +93,45 @@ internal class Glass(c: Context) {
     } catch (_: Throwable) {
         0xFF0A84FF.toInt()
     }
+}
+
+/**
+ * A small, blurred copy of [src] (1/[factor] of its size, three box-blur passes of [radius] px),
+ * made on the CPU so the glass behind the drop buttons costs nothing per frame. Background thread.
+ */
+internal fun blurredSmall(src: Bitmap, factor: Int = 6, radius: Int = 5): Bitmap? = try {
+    val w = maxOf(1, src.width / factor)
+    val h = maxOf(1, src.height / factor)
+    val small = Bitmap.createScaledBitmap(src, w, h, true)
+    val px = IntArray(w * h)
+    small.getPixels(px, 0, w, 0, 0, w, h)
+    if (small !== src) small.recycle()
+    val tmp = IntArray(maxOf(w, h))
+    repeat(3) {
+        for (y in 0 until h) boxLine(px, y * w, 1, w, radius, tmp)
+        for (x in 0 until w) boxLine(px, x, w, h, radius, tmp)
+    }
+    Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+} catch (_: Throwable) {
+    null
+}
+
+/** One running-average pass over [n] pixels starting at [start], [step] apart (edges clamp). */
+private fun boxLine(px: IntArray, start: Int, step: Int, n: Int, r: Int, tmp: IntArray) {
+    var a = 0; var rr = 0; var gg = 0; var bb = 0
+    val span = 2 * r + 1
+    for (i in -r..r) {
+        val c = px[start + i.coerceIn(0, n - 1) * step]
+        a += c ushr 24; rr += (c shr 16) and 255; gg += (c shr 8) and 255; bb += c and 255
+    }
+    for (i in 0 until n) {
+        tmp[i] = ((a / span) shl 24) or ((rr / span) shl 16) or ((gg / span) shl 8) or (bb / span)
+        val out = px[start + (i - r).coerceIn(0, n - 1) * step]
+        val inn = px[start + (i + r + 1).coerceIn(0, n - 1) * step]
+        a += (inn ushr 24) - (out ushr 24)
+        rr += ((inn shr 16) and 255) - ((out shr 16) and 255)
+        gg += ((inn shr 8) and 255) - ((out shr 8) and 255)
+        bb += (inn and 255) - (out and 255)
+    }
+    for (i in 0 until n) px[start + i * step] = tmp[i]
 }

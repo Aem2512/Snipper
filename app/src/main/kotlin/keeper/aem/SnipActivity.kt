@@ -29,7 +29,7 @@ class SnipActivity : Activity() {
     companion object {
         private fun alias(c: Context) = ComponentName(c, "keeper.aem.SnipLauncher")
 
-        /** Is "Trace Snip" shown in the app list? (On unless turned off: the manifest default.) */
+        /** Is "Snip" shown in the app list? (On unless turned off: the manifest default.) */
         fun listed(c: Context): Boolean =
             c.packageManager.getComponentEnabledSetting(alias(c)) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
 
