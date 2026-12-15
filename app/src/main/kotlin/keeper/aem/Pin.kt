@@ -1114,10 +1114,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     private var pressAnim: ValueAnimator? = null
     private var pressSpringX: SpringAnimation? = null
     private var pressSpringY: SpringAnimation? = null
-    private companion object {
-        const val HOLD_LOOK_MS = 140L
-    }
-
     private val slowSwell = android.view.animation.PathInterpolator(0.35f, 0f, 0.65f, 1f)
 
     /** The blur snapshot for the menu, taken during the hold so the menu never waits. */
@@ -2181,5 +2177,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
 
     private companion object {
         const val KNOB_ALPHA = 0.9f
+        const val HOLD_LOOK_MS = 140L
     }
 }
