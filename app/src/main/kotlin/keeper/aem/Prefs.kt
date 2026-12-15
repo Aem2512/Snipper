@@ -44,7 +44,12 @@ object Prefs {
     const val BTN_OPACITY = "btnOpacity"
     const val BTN_LOCK = "btnLock"
     const val BTN_CLOSE = "btnClose"
-    val BUTTONS = listOf(BTN_QR, BTN_COPY, BTN_SAVE, BTN_SHARE, BTN_FIT, BTN_OPACITY, BTN_LOCK, BTN_CLOSE)
+    /** Save in the long-press menu (keeps the snip); Save the drop bubble is [BTN_SAVE]. */
+    const val BTN_MENU_SAVE = "btnMenuSave"
+
+    /** Offer test versions (GitHub pre-releases) in Updates. */
+    const val BETA = "beta"
+    val BUTTONS = listOf(BTN_COPY, BTN_MENU_SAVE, BTN_SHARE, BTN_FIT, BTN_OPACITY, BTN_LOCK, BTN_CLOSE, BTN_QR, BTN_SAVE)
 
     /** Selection styles: a thin white border, or the border with corner handles. */
     const val STYLE_THIN = 1
@@ -79,6 +84,8 @@ object Prefs {
         BTN_OPACITY to true,
         BTN_LOCK to true,
         BTN_CLOSE to true,
+        BTN_MENU_SAVE to false,
+        BETA to false,
     )
 
     @JvmStatic
@@ -97,6 +104,7 @@ object Prefs {
     fun icon(c: Context): String = sp(c).getString(ICON, "fog") ?: "fog"
     fun icon(c: Context, v: String) = sp(c).edit().putString(ICON, v).apply()
 
+    @JvmStatic
     fun on(c: Context, key: String) = sp(c).getBoolean(key, DEFAULTS[key] ?: false)
     fun set(c: Context, key: String, v: Boolean) = sp(c).edit().putBoolean(key, v).apply()
 

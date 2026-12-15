@@ -173,12 +173,12 @@ class CropOverlay(
         }
         private val gridLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = svc.dp(1f)
+            strokeWidth = svc.dp(0.6f)
             color = Color.WHITE
         }
         private val gridDark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = svc.dp(1f)
+            strokeWidth = svc.dp(0.6f)
             color = Color.BLACK
         }
         private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -191,6 +191,15 @@ class CropOverlay(
         }
         private val blurNode = RenderNode("barBlur")
         private var blurReady = false
+        // Around the area: a lighter blur that fades in over a short distance from its edges.
+        private val bgNode = RenderNode("areaBlur")
+        private val fadeR = svc.dp(55f)
+        private val fadeMask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+            maskFilter = android.graphics.BlurMaskFilter(svc.dp(55f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        private val fadeRect = RectF()
         private val barPath = Path()
         private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -242,6 +251,12 @@ class CropOverlay(
                 val rc = blurNode.beginRecording(w, h)
                 rc.drawBitmap(src, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
                 blurNode.endRecording()
+                bgNode.setPosition(0, 0, w, h)
+                val r2 = svc.dp(14f)
+                bgNode.setRenderEffect(RenderEffect.createBlurEffect(r2, r2, Shader.TileMode.CLAMP))
+                val rc2 = bgNode.beginRecording(w, h)
+                rc2.drawBitmap(src, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+                bgNode.endRecording()
                 blurReady = true
             } catch (_: Throwable) {
                 blurReady = false
@@ -253,6 +268,7 @@ class CropOverlay(
             blurReady = false
             try {
                 blurNode.discardDisplayList()
+                bgNode.discardDisplayList()
             } catch (_: Throwable) {
             }
             small?.recycle()
@@ -302,19 +318,23 @@ class CropOverlay(
             if (shot.isRecycled) return
             full.set(0f, 0f, width.toFloat(), height.toFloat())
             c.drawBitmap(shot, null, full, bmpPaint)
-            dimPaint.alpha = (dimT * 120).roundToInt()
+            dimPaint.alpha = (dimT * 72).roundToInt()
             val s = sel
             if (s == null) {
                 c.drawRect(full, dimPaint)
                 return
             }
-            // The dark part also blurs (fading in with the darkening), so only the area stays sharp.
-            if (blurReady && !blurNode.hasDisplayList()) buildBlur(width, height)
-            if (blurReady && c.isHardwareAccelerated && blurNode.hasDisplayList()) {
+            // Around the area the screen softly blurs, starting sharp at its edges and fading in
+            // over a short distance (and with the darkening), so the area stays the clear part.
+            if (blurReady && (!blurNode.hasDisplayList() || !bgNode.hasDisplayList())) buildBlur(width, height)
+            if (blurReady && c.isHardwareAccelerated && bgNode.hasDisplayList()) {
                 c.save()
                 c.clipOutRect(s)
                 val layer = c.saveLayerAlpha(full, (dimT * 255).roundToInt())
-                c.drawRenderNode(blurNode)
+                c.drawRenderNode(bgNode)
+                fadeRect.set(s)
+                fadeRect.inset(-fadeR, -fadeR)
+                c.drawRect(fadeRect, fadeMask)
                 c.restoreToCount(layer)
                 c.restore()
             }
@@ -327,13 +347,13 @@ class CropOverlay(
             if (grid) {
                 // Faint in the handle and bracket styles, so the lines never hide what you snip.
                 val (light, dark) = when (selStyle) {
-                    Prefs.STYLE_HANDLES -> 0.26f to 0.07f
-                    Prefs.STYLE_BRACKETS -> 0.34f to 0.09f
-                    else -> 0.55f to 0.18f
+                    Prefs.STYLE_HANDLES -> 0.18f to 0.05f
+                    Prefs.STYLE_BRACKETS -> 0.22f to 0.06f
+                    else -> 0.32f to 0.08f
                 }
                 gridLight.alpha = (a * light).roundToInt()
                 gridDark.alpha = (a * dark).roundToInt()
-                val o = svc.dp(1f)
+                val o = svc.dp(0.6f)
                 for (i in 1..2) {
                     val gx = s.left + s.width() * i / 3f
                     val gy = s.top + s.height() * i / 3f
@@ -372,14 +392,14 @@ class CropOverlay(
         }
         private val bracketPath = Path()
 
-        /** Style 3: a thin frame with thick L corners and short bars at the middle of each edge, flush outside the frame. */
+        /** Style 3: a thin frame with thick L corners and short bars at the middle of each edge, centred on the frame line. */
         private fun drawBrackets(c: Canvas, s: RectF, a: Int) {
             border.strokeWidth = svc.dp(1.2f)
             c.drawRect(s, border)
             val t = svc.dp(3.5f)
             bracket.strokeWidth = t
             bracket.alpha = a
-            val o = t / 2f
+            val o = 0f
             val l = s.left - o
             val tp = s.top - o
             val r = s.right + o

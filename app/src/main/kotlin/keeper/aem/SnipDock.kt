@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -27,7 +28,7 @@ import kotlin.math.roundToInt
 
 /**
  * The drop targets shown at the bottom centre while a snip is dragged: separate round glass
- * buttons for Save, QR and Close. They lean up towards the finger, the one under it lifts and
+ * buttons, Trash on the left, QR in the middle, Save on the right. They lean up towards the finger, the one under it lifts and
  * fills with its colour, and letting go there runs it. The window never takes touches; the
  * dragged snip reports the finger's position.
  */
@@ -50,6 +51,8 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
         val tint = View(svc)
         val color = View(svc)
         val icon = ImageView(svc)
+        /** Trash only: its lid, which hops up and tips open while a snip is over it. */
+        val lid: ImageView? = if (drop == Drop.CLOSE) ImageView(svc) else null
         var left = 0f
         var on = false
         /** Blur while appearing (sharpens as it settles) plus motion blur along its vertical speed. */
@@ -90,6 +93,23 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
             this.icon.imageTintList = ColorStateList.valueOf(idleInk)
             val s = svc.dp(24f).roundToInt()
             root.addView(this.icon, FrameLayout.LayoutParams(s, s, Gravity.CENTER))
+            lid?.let {
+                it.setImageResource(R.drawable.ic_trash_lid)
+                it.imageTintList = ColorStateList.valueOf(idleInk)
+                it.pivotX = s * 0.8f
+                it.pivotY = s * 0.25f
+                root.addView(it, FrameLayout.LayoutParams(s, s, Gravity.CENTER))
+            }
+        }
+
+        /** Hops the lid up and tips it open, or drops it shut with a little bounce. */
+        fun openLid(open: Boolean) {
+            val l = lid ?: return
+            l.animate().cancel()
+            l.animate().translationY(if (open) -svc.dp(3.5f) else 0f).rotation(if (open) -22f else 0f)
+                .setDuration(svc.dur(if (open) 300 else 260))
+                .setInterpolator(if (open) android.view.animation.OvershootInterpolator(2.6f) else android.view.animation.BounceInterpolator())
+                .start()
         }
 
         private fun spring(prop: DynamicAnimation.ViewProperty, at: Float) =
@@ -114,6 +134,8 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
             on = value
             color.animate().alpha(if (value) 1f else 0f).setDuration(svc.dur(160)).setInterpolator(EASE).start()
             icon.imageTintList = ColorStateList.valueOf(if (value) Color.WHITE else idleInk)
+            lid?.imageTintList = ColorStateList.valueOf(if (value) Color.WHITE else idleInk)
+            openLid(value)
         }
 
         fun applyBlur() {
@@ -132,9 +154,9 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
     }
 
     private val targets = buildList {
+        if (Prefs.on(svc, Prefs.BTN_CLOSE)) add(Target(Drop.CLOSE, R.drawable.ic_trash_body, g.red, g.red))
         if (hasQr && Prefs.on(svc, Prefs.BTN_QR)) add(Target(Drop.QR, R.drawable.ic_link, g.accent, g.accent))
         if (Prefs.on(svc, Prefs.BTN_SAVE)) add(Target(Drop.SAVE, R.drawable.ic_save, g.ink, 0xFF34C759.toInt()))
-        if (Prefs.on(svc, Prefs.BTN_CLOSE)) add(Target(Drop.CLOSE, R.drawable.ic_close, g.red, g.red))
     }
 
     val empty get() = targets.isEmpty()
@@ -291,6 +313,36 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
         allPill = null
         window.removeView(pill)
         targets.forEach { it.root.visibility = View.VISIBLE }
+    }
+
+    /** The middle of [d]'s button on screen (where it is lifted to now), or null when it isn't shown. */
+    fun centerOf(d: Drop): PointF? {
+        val t = targets.firstOrNull { it.drop == d } ?: return null
+        if (gone || !window.isAttachedToWindow) return null
+        return PointF(t.left + size / 2f, top + restTop + size / 2f + t.root.translationY)
+    }
+
+    /** The snips are in the bin: its lid drops shut. */
+    fun closeLid() {
+        targets.firstOrNull { it.drop == Drop.CLOSE }?.openLid(false)
+    }
+
+    /** A snip went into the Save button: it gives a small gulp. */
+    fun gulp(d: Drop) {
+        val t = targets.firstOrNull { it.drop == d } ?: return
+        if (gone || !svc.animOn()) return
+        t.sx.cancel()
+        t.sy.cancel()
+        t.root.animate().scaleX(1.36f).scaleY(1.36f).setDuration(110).setInterpolator(EASE).withEndAction {
+            t.root.animate().scaleX(1.24f).scaleY(1.24f).setDuration(260).setInterpolator(EASE).start()
+        }.start()
+    }
+
+    /** Stays up for [ms] (a drop's animation), then sinks away. */
+    fun dismissAfter(ms: Long) {
+        if (gone) return
+        svc.main.removeCallbacks(armAll)
+        svc.main.postDelayed({ dismiss() }, svc.dur(ms))
     }
 
     /** Sinks the buttons away and removes the window. */

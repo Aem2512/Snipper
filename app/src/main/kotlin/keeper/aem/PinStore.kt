@@ -24,6 +24,8 @@ data class PinState(
     /** The stack this snip is in (null: on its own), and its place: the highest [stackAt] is on top. */
     var stack: String? = null,
     var stackAt: Long = 0L,
+    /** The angle (degrees) it lies at behind a stack's top; picked once, when it first joins a stack. */
+    var tilt: Float = 0f,
 )
 
 /** Pin images live in files/pins/<id>.png; the pin list lives in shared preferences. */
@@ -77,6 +79,7 @@ class PinStore(context: Context) {
                     .put("locked", s.locked)
                     .put("stack", s.stack ?: "")
                     .put("stackAt", s.stackAt)
+                    .put("tilt", s.tilt.toDouble())
             )
         }
         prefs.edit().putString("list", arr.toString()).apply()
@@ -96,6 +99,7 @@ class PinStore(context: Context) {
                 locked = o.getBoolean("locked"),
                 stack = o.optString("stack", "").ifEmpty { null },
                 stackAt = o.optLong("stackAt", 0L),
+                tilt = o.optDouble("tilt", 0.0).toFloat(),
             )
         }
     } catch (_: Exception) {

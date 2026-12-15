@@ -1361,29 +1361,47 @@ private fun VersionsPage(back: () -> Unit) {
 
 @Composable
 private fun ButtonsPage(back: () -> Unit) {
-    val rows = listOf(
-        Triple(Prefs.BTN_QR, "Open QR Code", tile(COUIIcons.Link, 0xFF30D158)),
+    val menu = listOf(
         Triple(Prefs.BTN_COPY, "Copy", tile(COUIIcons.Copy, 0xFF30B0C7)),
-        Triple(Prefs.BTN_SAVE, "Save to Gallery", tile(COUIIcons.Download, 0xFF34C759)),
         Triple(Prefs.BTN_SHARE, "Share", tile(COUIIcons.Share, 0xFF0A84FF)),
-        Triple(Prefs.BTN_FIT, "Original Size", tile(COUIIcons.Reset, 0xFF5856D6)),
+        Triple(Prefs.BTN_FIT, "Comfortable Size", tile(COUIIcons.Reset, 0xFF5856D6)),
         Triple(Prefs.BTN_OPACITY, "Opacity", tile(COUIIcons.Show, 0xFF8E8E93)),
         Triple(Prefs.BTN_LOCK, "Click-Through", tile(COUIIcons.Lock, 0xFFFF9500)),
-        Triple(Prefs.BTN_CLOSE, "Close", tile(COUIIcons.Close, 0xFFFF3B30)),
+        Triple(Prefs.BTN_MENU_SAVE, "Save to Gallery", tile(COUIIcons.Download, 0xFF34C759)),
+    )
+    val drops = listOf(
+        Triple(Prefs.BTN_CLOSE, "Trash", tile(COUIIcons.Delete, 0xFFFF3B30)),
+        Triple(Prefs.BTN_QR, "Open QR Code", tile(COUIIcons.Link, 0xFF30D158)),
+        Triple(Prefs.BTN_SAVE, "Save", tile(COUIIcons.Download, 0xFF34C759)),
     )
     Page(title = "Menu Buttons", onBack = back, immersive = true) {
         PageList {
+            item { SectionHeader("Long-press menu") }
             item {
                 GroupCard {
-                    rows.forEachIndexed { i, (key, title, icon) ->
+                    menu.forEachIndexed { i, (key, title, icon) ->
                         PrefSwitch(
-                            title, key, cardListPositionOf(i, rows.size), icon = icon,
+                            title, key, cardListPositionOf(i, menu.size), icon = icon,
                             summary = when (key) {
-                                Prefs.BTN_QR -> "Drag target; only shows when the snip has a QR code"
-                                Prefs.BTN_SAVE -> "In the menu (keeps the snip) and as a drag target (saves, then closes)"
-                                Prefs.BTN_CLOSE -> "Drag target; hold the snip on it for Close All"
-                                Prefs.BTN_FIT -> "Back to the size it was snipped at"
+                                Prefs.BTN_FIT -> "Small snips grow and big ones shrink to an easy size for this screen; tap again for the original size"
                                 Prefs.BTN_LOCK -> "Touches pass through the snip; tap its lock to undo"
+                                Prefs.BTN_MENU_SAVE -> "Saves and keeps the snip on screen"
+                                else -> null
+                            },
+                        )
+                    }
+                }
+            }
+            item { SectionHeader("Drop bubbles") }
+            item {
+                GroupCard {
+                    drops.forEachIndexed { i, (key, title, icon) ->
+                        PrefSwitch(
+                            title, key, cardListPositionOf(i, drops.size), icon = icon,
+                            summary = when (key) {
+                                Prefs.BTN_CLOSE -> "Deletes the snip (or the whole stack); hold it there for Close All"
+                                Prefs.BTN_QR -> "Only shows when the snip has a QR code"
+                                Prefs.BTN_SAVE -> "Saves the snip (or the whole stack), then closes it"
                                 else -> null
                             },
                         )
@@ -1391,7 +1409,7 @@ private fun ButtonsPage(back: () -> Unit) {
                 }
             }
             item {
-                Note("Drag a snip to see Save, QR and Close at the bottom of the screen; drop it on one. The other buttons are in the long-press menu. Double-tap a snip still resets its size.")
+                Note("Drag a snip to see the bubbles at the bottom of the screen and drop it on one. Double-tap a snip for its original size.")
             }
         }
     }
@@ -1584,6 +1602,15 @@ private fun UpdatesPage(back: () -> Unit, tick: Int) {
             if (mine != null && mine.notes.isNotBlank()) {
                 item { SectionHeader(if (available) "Installed: $current" else "What's new in $current") }
                 item { Note(mine.notes) }
+            }
+            item {
+                GroupCard {
+                    PrefSwitch(
+                        "Beta Versions", Prefs.BETA, cardListPositionOf(0, 1),
+                        summary = "Get test versions before everyone else, also from the automatic check. They may have bugs.",
+                        icon = tile(COUIIcons.Update, 0xFFFF9500),
+                    )
+                }
             }
             item { SectionHeader("Automatic Check") }
             item {

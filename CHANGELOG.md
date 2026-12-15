@@ -7,6 +7,16 @@
 
 
 
+## 0.5.0-beta.5
+- Comfortable Size (was Original Size): a small snip grows and a big one shrinks to a size that suits your screen; tap again to go back.
+- The long-press menu now has Copy, Share, Comfortable Size, Opacity and Click-Through. Save can be added back in Buttons.
+- Bubbles: Trash on the left, QR in the middle, Save on the right. Close is now a trash bin whose lid hops open when a snip is over it.
+- Drop a snip or a whole stack in the bin: they pop into a puff of comic smoke. Drop on Save: each snip pours into the bubble like a genie. The bubbles stay until it's done. Snips no longer fade over the bubbles.
+- Stacks: the snip you hold over another makes it glow softly in your accent colour; dropping it there flashes the glow, then it fades. Five snips show, each at its own angle and closer to its own size. The pile trails behind when you drag the top. Flick the top and it's thrown aside, as far as you flicked, then slides to the back while the next one rises.
+- In a stack, a see-through top hides the snips behind it.
+- Resizing no longer sways. Every snip has the same rounded corners, and a stronger shadow.
+- Updates: new Beta Versions switch, to get beta builds too.
+- Crop screen: a lighter blur that fades in from the area's edges, a lighter dim, fainter and thinner guidelines, and Corner Brackets centred on the frame line.
 ## 0.5.0-beta.4
 - Trace is now called Snipper. The Snip shortcut and the app-list entry are just called Snip. Saved snips go to Pictures/Snipper.
 - Stack snips: drag a snip onto another. The snips behind are fitted inside the top one, whatever their shape, and peek out above it, so every one stays visible (the three most recent show). Drag the top to move the whole stack; flick it left or right to bring the next snip forward at its own size. Long-press, then Unstack, to spread them out again.

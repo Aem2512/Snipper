@@ -138,6 +138,10 @@ final class Updater {
 
     /** Asks GitHub for the latest release. Returns its version, or null when it could not check. */
     static String check(Context c) {
+        if (Prefs.on(c, Prefs.BETA)) {
+            String b = checkBeta(c);
+            if (b != null) return b;
+        }
         HttpsURLConnection con = null;
         try {
             con = (HttpsURLConnection) new URL(API).openConnection();
@@ -161,6 +165,50 @@ final class Updater {
             if (apk != null) e.putString("updUrl", apk); else e.remove("updUrl");
             e.apply();
             return tag;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
+    /**
+     * Beta Versions on: the newest of the last releases, test versions (pre-releases) included.
+     * Returns null when the API refuses, and the normal check runs instead.
+     */
+    private static String checkBeta(Context c) {
+        HttpsURLConnection con = null;
+        try {
+            con = (HttpsURLConnection) new URL(API.replace("/releases/latest", "/releases?per_page=15")).openConnection();
+            con.setConnectTimeout(15000);
+            con.setReadTimeout(15000);
+            con.setRequestProperty("Accept", "application/vnd.github+json");
+            con.setRequestProperty("User-Agent", "Snipper-Updater");
+            if (con.getResponseCode() != 200) return null;
+            JSONArray list;
+            try (InputStream in = con.getInputStream()) { list = new JSONArray(readAll(in, 2 * 1024 * 1024)); }
+            JSONObject best = null;
+            String bestTag = null;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject r = list.getJSONObject(i);
+                if (r.optBoolean("draft")) continue;
+                String tag = r.optString("tag_name", "").replaceFirst("^[vV]", "");
+                if (tag.isEmpty()) continue;
+                if (bestTag == null || newer(tag, bestTag)) { best = r; bestTag = tag; }
+            }
+            if (best == null) return null;
+            String apk = null;
+            JSONArray as = best.optJSONArray("assets");
+            if (as != null) for (int i = 0; i < as.length(); i++) {
+                JSONObject a = as.getJSONObject(i);
+                if (a.optString("name").endsWith(".apk")) { apk = a.getString("browser_download_url"); break; }
+            }
+            SharedPreferences.Editor e = Prefs.sp(c).edit()
+                    .putString("updLatest", bestTag).putString("updNotes", best.optString("body", ""))
+                    .putLong("updChecked", System.currentTimeMillis());
+            if (apk != null) e.putString("updUrl", apk); else e.remove("updUrl");
+            e.apply();
+            return bestTag;
         } catch (Throwable t) {
             return null;
         } finally {
