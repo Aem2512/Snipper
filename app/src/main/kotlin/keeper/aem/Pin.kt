@@ -614,11 +614,11 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
 
     // ---- following the top of a stack while it is dragged ----
 
-    private val followX by lazy { followSpring { posX = it } }
-    private val followY by lazy { followSpring { posY = it } }
+    private val followX: SpringAnimation by lazy { followSpring { posX = it } }
+    private val followY: SpringAnimation by lazy { followSpring { posY = it } }
     private var following = false
 
-    private fun followSpring(set: (Float) -> Unit) = SpringAnimation(FloatValueHolder(0f)).apply {
+    private fun followSpring(set: (Float) -> Unit): SpringAnimation = SpringAnimation(FloatValueHolder(0f)).apply {
         spring = SpringForce(0f).setDampingRatio(0.9f)
         addUpdateListener { _, v, _ ->
             set(v)
