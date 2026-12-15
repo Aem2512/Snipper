@@ -649,7 +649,7 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
             item { SectionHeader("Snips") }
             item {
                 GroupCard {
-                    val n = 5
+                    val n = 4
                     val shown = remember(tick) { Prefs.BUTTONS.count { Prefs.on(ctx, it) } }
                     ArrowPreference(
                         title = "Menu Buttons",
@@ -663,9 +663,6 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
                     PrefSwitch("Shadow", Prefs.SHADOW, cardListPositionOf(2, n),
                         summary = "A soft shadow so snips stand out from the real screen.", icon = tile(COUIIcons.Background, 0xFF8E5CF7))
                     PrefSwitch("Enable Animations", Prefs.ANIM, cardListPositionOf(3, n), icon = tile(COUIIcons.Play, 0xFF34C759))
-                    PrefSwitch("Tap Stack to Change Snip", Prefs.TAP_CYCLE, cardListPositionOf(4, n),
-                        summary = "Tap a stack to bring the next snip forward. Swiping sideways always works.",
-                        icon = tile(COUIIcons.Refresh, 0xFFFF9F0A))
                 }
             }
 

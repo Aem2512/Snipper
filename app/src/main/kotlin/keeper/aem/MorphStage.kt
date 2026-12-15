@@ -19,7 +19,7 @@ internal class MorphStage(private val svc: KeeperService) {
     private val items = LinkedHashMap<Pin, RenderNode>()
     private val view = StageView()
     private var attached = false
-    private var z = Long.MIN_VALUE
+    private val IDLE_MS = 15_000L
     private val waiting = LinkedHashSet<Pin>()
     private var waitPosted = false
     /** Being handed back to their own windows. */
@@ -47,24 +47,8 @@ internal class MorphStage(private val svc: KeeperService) {
             return true
         }
         svc.main.removeCallbacks(idle)
-        val topZ = fresh.maxOf { it.z }
-        if (!attached || topZ > z) {
-            if (attached) svc.wm.removeQuietly(view)
-            val s = svc.screenSize()
-            val lp = overlayParams(s.x, s.y).apply {
-                flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                x = 0
-                y = 0
-            }
-            try {
-                svc.wm.addView(view, lp)
-            } catch (_: Exception) {
-                attached = false
-                return false
-            }
-            attached = true
-            z = ++svc.zCounter
-        }
+        // Added once and kept (re-adding a full-screen window costs a slow first frame).
+        if (!attach()) return false
         fresh.forEach {
             items[it] = RenderNode("snip")
             waiting += it
@@ -77,16 +61,49 @@ internal class MorphStage(private val svc: KeeperService) {
         view.invalidate()
         if (waiting.isNotEmpty() && !waitPosted) {
             waitPosted = true
-            // Once a frame that shows them is on screen, their own windows may hide them.
+            // Once a frame that shows them is on screen, their own windows may hide them (or a
+            // moment later, should that frame never come).
             view.post {
-                view.viewTreeObserver.registerFrameCommitCallback {
-                    waitPosted = false
-                    val ready = waiting.toList()
-                    waiting.clear()
-                    ready.forEach { if (it in items) it.stageShown() }
+                var ran = false
+                val go = {
+                    if (!ran) {
+                        ran = true
+                        waitPosted = false
+                        val ready = waiting.toList()
+                        waiting.clear()
+                        ready.forEach { if (it in items) it.stageShown() }
+                    }
                 }
+                view.viewTreeObserver.registerFrameCommitCallback { go() }
+                svc.main.postDelayed({ go() }, 150L)
                 view.invalidate()
             }
+        }
+    }
+
+    /** A finger is on a snip: get the layer ready now, so the first animation frame isn't late. */
+    fun warm() {
+        attach()
+        if (items.isEmpty()) {
+            svc.main.removeCallbacks(idle)
+            svc.main.postDelayed(idle, IDLE_MS)
+        }
+    }
+
+    private fun attach(): Boolean {
+        if (attached) return true
+        val s = svc.screenSize()
+        val lp = overlayParams(s.x, s.y).apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            x = 0
+            y = 0
+        }
+        return try {
+            svc.wm.addView(view, lp)
+            attached = true
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -121,7 +138,7 @@ internal class MorphStage(private val svc: KeeperService) {
         view.invalidate()
         if (items.isEmpty()) {
             svc.main.removeCallbacks(idle)
-            svc.main.postDelayed(idle, 3000L)
+            svc.main.postDelayed(idle, IDLE_MS)
         }
     }
 

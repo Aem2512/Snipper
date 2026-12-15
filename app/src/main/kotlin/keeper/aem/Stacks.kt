@@ -113,32 +113,50 @@ internal fun KeeperService.layoutStack(id: String, animate: Boolean, anchor: Rec
 
 private enum class Place { ANIMATE, JUMP, FOLLOW }
 
-/**
- * Places the snips behind [m]'s top. Each keeps its own size if it fits in a box a little smaller
- * than the top (5% a step, never under 80%), else it is fitted into that box; each peeks out above
- * the top (below it near the top of the screen) a little more than the one before.
- */
-private fun KeeperService.placeBehind(m: List<Pin>, how: Place) {
+/** Where the snip [k] places behind [m]'s top goes: its scale and top-left. */
+private fun KeeperService.slotOf(m: List<Pin>, k: Int): Triple<Float, Float, Float> {
     val r = m[0].targetRect()
     val peeks = floatArrayOf(0f, dp(16f), dp(28f), dp(38f), dp(46f))
     val deepest = min(m.size - 1, VISIBLE_BEHIND)
     val up = r.top - peeks[deepest] >= dp(28f)
+    val p = m[k]
+    val step = min(k, VISIBLE_BEHIND)
+    val f = max(0.8f, 1f - 0.05f * step)
+    val fit = min(r.width() * f / p.bmpW, r.height() * f / p.bmpH)
+    val sc = min(p.state.scale, fit)
+    val w = p.bmpW * sc
+    val h = p.bmpH * sc
+    return Triple(sc, r.centerX() - w / 2f, if (up) r.top - peeks[step] else r.bottom + peeks[step] - h)
+}
+
+/** iOS-style curves and a smooth (no bounce) spring. */
+internal val IOS_EASE_IN = android.view.animation.PathInterpolator(0.42f, 0f, 1f, 1f)
+internal val IOS_EASE_OUT = android.view.animation.PathInterpolator(0f, 0f, 0.58f, 1f)
+private const val SMOOTH_STIFF = 160f
+private const val SMOOTH_DAMP = 1f
+
+/**
+ * Places the snips behind [m]'s top. Each keeps its own size if it fits in a box a little smaller
+ * than the top (5% a step, never under 80%), else it is fitted into that box; each peeks out above
+ * the top (below it near the top of the screen) a little more than the one before. With [wave],
+ * each one starts that many ms after the one in front of it, on a smooth spring.
+ */
+private fun KeeperService.placeBehind(m: List<Pin>, how: Place, wave: Long = 0L) {
+    val id = m[0].state.stack
     for (k in 1 until m.size) {
         val p = m[k]
         if (p.flying) continue
+        val (sc, x, y) = slotOf(m, k)
         val step = min(k, VISIBLE_BEHIND)
-        val f = max(0.8f, 1f - 0.05f * step)
-        val fit = min(r.width() * f / p.bmpW, r.height() * f / p.bmpH)
-        val sc = min(p.state.scale, fit)
-        val w = p.bmpW * sc
-        val h = p.bmpH * sc
-        val x = r.centerX() - w / 2f
-        val y = if (up) r.top - peeks[step] else r.bottom + peeks[step] - h
         val shown = k <= VISIBLE_BEHIND
         p.setRole(if (shown) Pin.Role.BEHIND else Pin.Role.HIDDEN)
         when {
             !shown -> p.morphTo(sc, x, y, animate = false)
             how == Place.FOLLOW -> p.followTo(sc, x, y, step)
+            how == Place.ANIMATE && wave > 0L -> {
+                val go = { if (p.state.stack == id && !p.flying) p.morphTo(sc, x, y, true, stiffness = SMOOTH_STIFF, damping = SMOOTH_DAMP) }
+                if (k == 1) go() else main.postDelayed(go, (k - 1) * wave)
+            }
             else -> p.morphTo(sc, x, y, how == Place.ANIMATE)
         }
     }
@@ -152,42 +170,50 @@ internal fun KeeperService.followTop(top: Pin, animate: Boolean) {
 }
 
 /**
- * A swipe (or tap) on a stack's top at [vx] px/s, from [home] (where the top was before the swipe).
- * The top is thrown that way, further and faster the harder the flick and the wider the snip,
- * with motion blur; the next snip comes up at its own size where the stack was; the thrown one
- * then slides under the pile to the back.
+ * A tap on a stack's top: the top floats off a little, easing into a soft blur until it is gone;
+ * the next snip rises into its place out of a soft blur, and the rest each move up one place a
+ * beat after the one in front of them, like a wave. Unseen, the old top goes to the back, then
+ * eases in there, sharpening as it settles.
  */
-internal fun KeeperService.flickCycle(top: Pin, vx: Float, home: RectF) {
+internal fun KeeperService.cycleNext(top: Pin) {
     val id = top.state.stack ?: return
     val m = stackOf(id)
     if (m.size < 2 || m[0] !== top) return
+    val home = top.targetRect()
     top.state.stackAt = m.minOf { it.state.stackAt } - 1
-    val next = m[1]
     if (!animOn()) {
         layoutStack(id, animate = false, anchor = home)
         fixZ(id)
         saveStates()
         return
     }
-    // Thrown aside, staying on top while it flies.
+    val now = stackOf(id)
+    val next = now[0]
     val from = top.shownRect()
-    val w = from.width()
-    // From where it is now (a swipe may already have carried it part of the way).
-    val dist = sign(vx) * (abs(vx) * 0.12f).coerceIn(w * 0.4f, w * 0.95f)
-    val tx = from.left + dist
-    val ty = from.top + (home.top - from.top) * 0.6f
     top.flying = true
-    top.morphTo(top.curScale, tx, ty, animate = true, stiffness = 210f, damping = 0.86f, velocity = abs(vx), follow = false, done = {
+    // The old top drifts a little aside and down as it fades into a blur.
+    top.floatTo(dp(12f), 0f, 300L, IOS_EASE_IN) {
         top.flying = false
-        top.setRole(if (stackOf(id).indexOf(top) <= VISIBLE_BEHIND) Pin.Role.BEHIND else Pin.Role.HIDDEN)
-        fixZ(id)
-        val now = stackOf(id)
-        if (now.size >= 2) placeBehind(now, Place.ANIMATE) else layoutStack(id, animate = true)
-    })
-    // The next one rises into the top's place with a soft pop.
+        val again = stackOf(id)
+        val k = again.indexOf(top)
+        if (k < 1) return@floatTo
+        top.setRole(if (k <= VISIBLE_BEHIND) Pin.Role.BEHIND else Pin.Role.HIDDEN)
+        fixZ(id)   // to the back while it can't be seen
+        val (sc, x, y) = slotOf(again, k)
+        top.morphTo(sc, x, y, animate = true, stiffness = SMOOTH_STIFF, damping = SMOOTH_DAMP)
+        top.floatTo(0f, 1f, 420L, IOS_EASE_OUT)
+    }
+    top.morphTo(top.curScale * 0.94f, from.left + from.width() * 0.06f + dp(18f), from.top + from.height() * 0.03f + dp(10f),
+        animate = true, stiffness = SMOOTH_STIFF, damping = SMOOTH_DAMP, follow = false)
+    // The next one rises to the top out of a soft blur.
     next.setRole(Pin.Role.TOP)
+    next.floatTo(dp(8f), 1f, 1L, IOS_EASE_OUT) {
+        next.floatTo(0f, 1f, 460L, IOS_EASE_OUT)
+    }
     next.morphTo(next.state.scale, home.centerX() - next.bmpW * next.state.scale / 2f,
-        home.centerY() - next.bmpH * next.state.scale / 2f, animate = true, stiffness = 300f, damping = 0.74f)
+        home.centerY() - next.bmpH * next.state.scale / 2f, animate = true, stiffness = 190f, damping = 0.92f, follow = false)
+    // The rest follow, one after another.
+    placeBehind(now, Place.ANIMATE, wave = 70L)
     saveStates()
 }
 

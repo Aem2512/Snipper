@@ -7,6 +7,10 @@
 
 
 
+## 0.5.0-beta.8
+- Stacks: tap a stack to bring the next snip up (the swipe is gone, and so is its setting). The old top drifts off as it fades into a soft blur, the next rises out of a blur and sharpens, and the rest move up one by one like a wave, on smooth iOS-style curves. The old snip goes to the back only once it can't be seen, then eases in there, so nothing snaps to the front.
+- A quick tap no longer starts the hold animation; it begins only once you are clearly holding.
+- Animations no longer stutter at the start: the layer they are drawn on is ready as soon as you touch a snip, and a move waits for it before it starts.
 ## 0.5.0-beta.7
 - Stacks: the start of your gesture decides what it does. A quick sideways start swipes: only the top snip follows your finger, leaning like a card, and the stack stays put; let go past about a third of its width, or flick, and it flies to the back while the next one comes up. Any other start moves the whole stack, and never turns into a swipe when you let go, so nothing jumps any more.
 - New setting, Tap Stack to Change Snip (Snips section): a tap brings the next snip forward. Off by default.
