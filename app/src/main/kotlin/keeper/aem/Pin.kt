@@ -149,7 +149,46 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         setLayout()
         if (!attached) return
         pushLayout()
-        if (role == Role.TOP) svc.followTop(this, animate = false)
+        if (role == Role.TOP && !swiping) svc.followTop(this, animate = false)
+    }
+
+    // ---- swiping a stack's top (decided at the start of the gesture, see onTouchEvent) ----
+
+    /** The top is being swiped sideways to change the snip: the stack stays, only the top moves. */
+    private var swiping = false
+    private var swipeStaged = false
+
+    private fun swipeTo(dx: Float, startX: Float, startY: Float) {
+        if (!swipeStaged) swipeStaged = svc.animOn() && toStage()
+        posX = startX + dx
+        posY = startY
+        // Leans the way it is swiped, like a card.
+        tiltNow = (dx / iw * 9f).coerceIn(-12f, 12f)
+        update()
+        view.invalidate()
+    }
+
+    /** Let go: far or fast enough, it flies to the back and the next comes up; otherwise it springs back. */
+    private fun endSwipe(vx: Float, home: RectF, cancel: Boolean) {
+        swiping = false
+        val dist = posX - home.left
+        val fast = kotlin.math.abs(vx) > svc.dp(600f) && (dist == 0f || kotlin.math.sign(vx) == kotlin.math.sign(dist))
+        val go = !cancel && (kotlin.math.abs(dist) > iw * 0.35f || fast)
+        if (go) {
+            svc.flickCycle(this, if (fast) vx else kotlin.math.sign(dist) * svc.dp(900f), home)
+        } else {
+            animateTilt(0f)
+            morphTo(curScale, home.left, home.top, animate = true, stiffness = 520f, damping = 0.72f, follow = false)
+        }
+        if (swipeStaged) {
+            swipeStaged = false
+            svc.main.post { svc.stage.checkIdle() }
+        }
+    }
+
+    /** Tap to change the snip (when that setting is on): waits out a possible double-tap first. */
+    private val tapCycle = Runnable {
+        if (role == Role.TOP && !closing && attached) svc.flickCycle(this, svc.dp(900f), targetRect())
     }
 
     /**
@@ -548,7 +587,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     private var genieOn = false
 
     /** Still moving (the stage keeps drawing it until nothing in it moves). */
-    val animating get() = morphAnim != null || following || genieOn || flying || glowStaged
+    val animating get() = morphAnim != null || following || genieOn || flying || glowStaged || swipeStaged
 
     /** Glowing: drawn on the stage, so the window can grow for the glow without a jump. */
     private var glowStaged = false
@@ -1730,6 +1769,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
             raw.recycle()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    removeCallbacks(tapCycle)
                     stopMotion()
                     downRawX = e.rawX
                     downRawY = e.rawY
@@ -1746,6 +1786,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                 }
 
                 MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !longPressed) {
+                    if (swiping) endSwipe(0f, RectF(homeX, homeY, homeX + iw, homeY + ih), cancel = true)
                     stopHold()
                     closeMenu()
                     endDrag()
@@ -1779,11 +1820,20 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                         val dy = e.rawY - downRawY
                         if (!moved && hypot(dx, dy) > slop) {
                             moved = true
-                            startDrag()   // before stopHold, which drops the prefetched snapshot
+                            // On a stack's top the start decides, once: a quick sideways start
+                            // swipes to the next snip, anything else moves the stack.
+                            val t = tracker
+                            t?.computeCurrentVelocity(1000)
+                            val vx0 = t?.xVelocity ?: 0f
+                            swiping = role == Role.TOP && kotlin.math.abs(dx) > 1.4f * kotlin.math.abs(dy) &&
+                                kotlin.math.abs(vx0) > svc.dp(250f)
+                            if (!swiping) startDrag()   // before stopHold, which drops the prefetched snapshot
                             stopHold()
                             closeMenu()
                         }
-                        if (moved) {
+                        if (moved && swiping) {
+                            swipeTo(dx, startX, startY)
+                        } else if (moved) {
                             startDrag()   // again after a pinch
                             posX = startX + dx
                             posY = startY + dy
@@ -1816,7 +1866,11 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                     val onto = stackTarget
                     setStackTarget(null)
                     endDrag()
-                    if (dropped != null) {
+                    if (swiping) {
+                        val t = tracker
+                        t?.computeCurrentVelocity(1000)
+                        endSwipe(t?.xVelocity ?: 0f, RectF(homeX, homeY, homeX + iw, homeY + ih), cancel = false)
+                    } else if (dropped != null) {
                         drop(dropped, homeX, homeY, d)
                     } else if (onto != null) {
                         svc.stack(this@Pin, onto)
@@ -1825,29 +1879,26 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                         val now = SystemClock.uptimeMillis()
                         if (now - lastTap < doubleTapMs) {
                             lastTap = 0
+                            removeCallbacks(tapCycle)
                             resetScale()
                         } else {
                             lastTap = now
+                            if (role == Role.TOP && Prefs.on(svc, Prefs.TAP_CYCLE)) postDelayed(tapCycle, doubleTapMs)
                         }
                     } else if (moved) {
                         val t = tracker
                         t?.computeCurrentVelocity(1000)
                         val vx = t?.xVelocity ?: 0f
                         val vy = t?.yVelocity ?: 0f
-                        val flick = role == Role.TOP && kotlin.math.abs(vx) > svc.dp(700f) &&
-                            kotlin.math.abs(vx) > 1.8f * kotlin.math.abs(vy) && hypot(posX - homeX, posY - homeY) < svc.dp(220f)
-                        if (flick) {
-                            // A sideways flick on a stack: this snip is thrown the way it was
-                            // flicked (as far and as fast), then goes to the back; the next one
-                            // comes up at its own size where the stack was.
-                            svc.flickCycle(this@Pin, vx, RectF(homeX, homeY, homeX + iw, homeY + ih))
-                        } else if (hypot(vx, vy) > minFling) fling(vx, vy) else settle()
+                        // Moving a stack never turns into a swipe at the end.
+                        if (hypot(vx, vy) > minFling) fling(vx, vy) else settle()
                     }
                     tracker?.recycle()
                     tracker = null
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
+                    if (swiping) endSwipe(0f, RectF(homeX, homeY, homeX + iw, homeY + ih), cancel = true)
                     stopHold()
                     setStackTarget(null)
                     endDrag()

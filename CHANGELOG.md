@@ -7,6 +7,9 @@
 
 
 
+## 0.5.0-beta.7
+- Stacks: the start of your gesture decides what it does. A quick sideways start swipes: only the top snip follows your finger, leaning like a card, and the stack stays put; let go past about a third of its width, or flick, and it flies to the back while the next one comes up. Any other start moves the whole stack, and never turns into a swipe when you let go, so nothing jumps any more.
+- New setting, Tap Stack to Change Snip (Snips section): a tap brings the next snip forward. Off by default.
 ## 0.5.0-beta.6
 - Resizing, stacking, flicking and saving no longer sway or jump: snips are drawn on one still layer while they animate, so their windows never move under the picture.
 - The snip you hold over another now glows itself, with a wider glow and rings of halftone dots that ripple gently.

@@ -49,6 +49,8 @@ object Prefs {
 
     /** Offer test versions (GitHub pre-releases) in Updates. */
     const val BETA = "beta"
+    /** Tap a stack's top to bring the next snip forward (swiping always works). */
+    const val TAP_CYCLE = "tapCycle"
     val BUTTONS = listOf(BTN_COPY, BTN_MENU_SAVE, BTN_SHARE, BTN_FIT, BTN_OPACITY, BTN_LOCK, BTN_CLOSE, BTN_QR, BTN_SAVE)
 
     /** Selection styles: a thin white border, or the border with corner handles. */
@@ -86,6 +88,7 @@ object Prefs {
         BTN_CLOSE to true,
         BTN_MENU_SAVE to false,
         BETA to false,
+        TAP_CYCLE to false,
     )
 
     @JvmStatic

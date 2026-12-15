@@ -152,7 +152,7 @@ internal fun KeeperService.followTop(top: Pin, animate: Boolean) {
 }
 
 /**
- * A sideways flick on a stack's top at [vx] px/s, from [home] (where the top was before the drag).
+ * A swipe (or tap) on a stack's top at [vx] px/s, from [home] (where the top was before the swipe).
  * The top is thrown that way, further and faster the harder the flick and the wider the snip,
  * with motion blur; the next snip comes up at its own size where the stack was; the thrown one
  * then slides under the pile to the back.
@@ -172,8 +172,9 @@ internal fun KeeperService.flickCycle(top: Pin, vx: Float, home: RectF) {
     // Thrown aside, staying on top while it flies.
     val from = top.shownRect()
     val w = from.width()
-    val dist = sign(vx) * (abs(vx) * 0.16f).coerceIn(w * 0.55f, w * 1.1f)
-    val tx = home.centerX() + dist - w / 2f
+    // From where it is now (a swipe may already have carried it part of the way).
+    val dist = sign(vx) * (abs(vx) * 0.12f).coerceIn(w * 0.4f, w * 0.95f)
+    val tx = from.left + dist
     val ty = from.top + (home.top - from.top) * 0.6f
     top.flying = true
     top.morphTo(top.curScale, tx, ty, animate = true, stiffness = 210f, damping = 0.86f, velocity = abs(vx), follow = false, done = {
