@@ -7,6 +7,9 @@
 
 
 
+## 0.5.0-beta.9
+- Fixed: the automatic update check never ran on Android 14 and newer. It now starts by itself after this update. Check Now always worked.
+- For this, Snipper can now see whether the phone is online (Android's "view network connections", no question asked).
 ## 0.5.0-beta.8
 - Stacks: tap a stack to bring the next snip up (the swipe is gone, and so is its setting). The old top drifts off as it fades into a soft blur, the next rises out of a blur and sharpens, and the rest move up one by one like a wave, on smooth iOS-style curves. The old snip goes to the back only once it can't be seen, then eases in there, so nothing snaps to the front.
 - A quick tap no longer starts the hold animation; it begins only once you are clearly holding.

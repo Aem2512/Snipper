@@ -364,7 +364,7 @@ final class Updater {
         schedule(c, true);
     }
 
-    /** (Re)schedules the quiet background check. Called when Settings opens and when Snipper's service starts. */
+    /** (Re)schedules the quiet background check. Called when Settings opens, when Snipper's service starts and after an update. */
     static void schedule(Context c, boolean force) {
         try {
             JobScheduler js = c.getSystemService(JobScheduler.class);
@@ -381,6 +381,7 @@ final class Updater {
                     .setPeriodic(period)
                     .build());
         } catch (Throwable t) {
+            android.util.Log.w("Snipper", "update check not scheduled", t);
         }
     }
 }

@@ -10,7 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Lets Setup ask Android to stop restricting Snipper in the background. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <!-- Android 14 and newer refuse the automatic update check (a job that waits for a network) without this. No prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"
@@ -131,7 +132,12 @@
 
         <receiver
             android:name=".InstallReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <!-- After an update of Snipper itself: sets up the automatic check without opening the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Shares pin images with copy and share. -->
         <provider
