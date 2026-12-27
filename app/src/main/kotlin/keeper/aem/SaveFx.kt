@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -229,13 +230,32 @@ internal class SaveFx(
 
     // ---- 5: folded in half twice like paper; the second fold happens on the way down ----
 
-    private val under = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9A9A9A.toInt() }
+    private val sheet = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE6E8EC.toInt() }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cast = Matrix()
+    private val cells = FloatArray(9)
+    private val hw = w0 / 2f
+    private val hh = h0 / 2f
 
-    /** Darkness from [a0] at (x0, y0) to [a1] at (x1, y1), over the current clip's part of the sheet. */
-    private fun dark(x0: Float, y0: Float, x1: Float, y1: Float, a0: Float, a1: Float) {
-        paper.shader = LinearGradient(x0, y0, x1, y1, (a0 * 255).roundToInt() shl 24, (a1 * 255).roundToInt() shl 24, Shader.TileMode.CLAMP)
+    /** A part of the sheet, rounded only at the sheet's own corners: top left, top right, bottom right, bottom left. */
+    private fun part(l: Float, t: Float, r: Float, b: Float, tl: Boolean, tr: Boolean, br: Boolean, bl: Boolean): Path {
+        fun q(on: Boolean) = if (on) rad else 0f
+        val radii = floatArrayOf(q(tl), q(tl), q(tr), q(tr), q(br), q(br), q(bl), q(bl))
+        return Path().apply { addRoundRect(l, t, r, b, radii, Path.Direction.CW) }
     }
 
+    private val left by lazy { part(-hw, -hh, 0f, hh, true, false, false, true) }
+    private val right by lazy { part(0f, -hh, hw, hh, false, true, true, false) }
+    private val rightTop by lazy { part(0f, -hh, hw, 0f, false, true, false, false) }
+    private val rightLow by lazy { part(0f, 0f, hw, hh, false, false, true, false) }
+    private val leftTop by lazy { part(-hw, -hh, 0f, 0f, true, false, false, false) }
+    private val leftLow by lazy { part(-hw, 0f, 0f, hh, false, false, false, true) }
+
+    /**
+     * One lamp lights it all, and it stays where it is over the screen while the sheet turns
+     * ([FoldLight]). A side gets as much light as it faces the lamp, and what stands up throws its
+     * real shadow: sharp at the crease, soft at the far edge.
+     */
     private fun fold(c: Canvas, t: Float, k: Float) {
         bubble(c, if (t >= 1f) seg(k, 0f, 0.26f) else 0f, if (t >= 1f) pop(k) else 1f)
         if (t >= 1f) return
@@ -243,85 +263,140 @@ internal class SaveFx(
         val a = io(at / times.first)
         val b = io((at - times.first) / times.second)
         val d = into((at - times.start) / times.fall)
-        val hw = w0 / 2f
-        val hh = h0 / 2f
         val z = mix(1f, min(1f, 1.05f * br / max(hw, hh)), d)
         val f = cos(a * PI.toFloat())
+        val s = sin(a * PI.toFloat())
         val g = cos(b * PI.toFloat())
+        val v = sin(b * PI.toFloat())
+        val lx = FoldLight.x(24f * d)
+        val ly = FoldLight.y(24f * d)
+        val two = b > 0f
         c.save()
         c.translate(sx, mix(sy, by, d))
         c.rotate(24f * d)
         c.scale(z, z)
         c.translate(hw / 2f * a, hh / 2f * b)
-        // The whole sheet's shadow on the screen, a little deeper with every fold.
-        val right = max(0f, f) * hw
-        val low = max(0f, g) * hh
-        under.setShadowLayer((13f + 7f * max(a, b)) * u, 0f, (5f + 4f * b) * u, 0x6B000000)
-        c.drawRoundRect(-hw, -hh, right, low, rad, rad, under)
-        half(c, true, f, hw, hh)
-        if (b > 0f) {
-            // The lower half's shadow runs up over the upper one as it comes over.
-            dark(0f, 0f, 0f, -hh * (0.3f + 0.35f * (1f - g)), 0.5f * turn(g) + 0.12f, 0f)
-            c.drawRoundRect(-hw, -hh, right, 0f, rad, rad, paper)
-        }
-        c.save()
-        c.scale(1f, if (abs(g) < 0.03f) 0.03f else g)
-        if (g > 0f) {
-            half(c, false, f, hw, hh)
-            // Darker the more it turns away.
-            dark(0f, 0f, 0f, hh, 0.5f * (1f - g), 0.22f * (1f - g))
+        val base = if (two) leftTop else left
+        val leaf = if (two) leftLow else right
+        val co = if (two) g else f
+        val si = if (two) v else s
+        onScreen(c, base, leaf, two, co, si, lx, ly, seg(at, 0f, 140f))
+        if (two) {
+            // The turned right half covers the picture by now.
+            c.drawPath(base, sheet)
+            flap(c, rightTop, -hh, 0f, f, s, lx)
+        } else {
             c.save()
-            c.clipRect(-hw, 0f, right, hh)
-            c.drawRoundRect(-hw, -hh, right, hh, rad, rad, paper)
+            c.clipRect(-hw, -hh, 0f, hh)
+            pic(c, 0f, 0f, w0, h0, rad)
+            c.restore()
+        }
+        if (si > 0f) {
+            c.save()
+            c.clipPath(base)
+            ink.color = Color.BLACK
+            for (i in 0 until FoldLight.N) {
+                val x = lx + FoldLight.dx[i]
+                val y = ly + FoldLight.dy[i]
+                // Until the lamp gets behind it, the shadow falls the other way.
+                if (FoldLight.facing(co, si, if (two) y else x) >= 0f) continue
+                shadow(c, leaf, two, co, si, x, y, FoldLight.grain(1f - FoldLight.AMBIENT, i))
+            }
+            c.restore()
+        }
+        val over = (1f - co) / 2f
+        if (two) {
+            crook(c, base, 0f, -0.4f * hh, si * over)
+            c.save()
+            c.scale(1f, thin(g))
+            if (g > 0f) flap(c, rightLow, 0f, hh, f, s, lx) else c.drawPath(leftLow, sheet)
+            lit(c, leftLow, FoldLight.facing(g, v, ly) * if (g > 0f) 1f else -1f)
+            crook(c, leftLow, 0f, 0.4f * hh, si * over)
+            edge(c, leftLow, 0f, 4f * u, over * over * (1f - si))
             c.restore()
         } else {
-            back(c, 0f, 0f, 0f, hh, g) { c.drawRoundRect(-hw, 0f, 0f, hh, rad, rad, paper) }
+            crook(c, base, -0.4f * hw, 0f, si * over)
+            flap(c, right, -hh, hh, f, s, lx)
         }
-        c.restore()
         paper.shader = null
         c.restore()
     }
 
-    /** How far a flap stands up: 0 lying flat either way, 1 upright. */
-    private fun turn(f: Float) = kotlin.math.sqrt(max(0f, 1f - f * f))
+    private fun thin(f: Float) = if (abs(f) < 0.02f) 0.02f else f
 
-    /** The paper's grey back, darkest at the crease, and darker while it stands up ([f] 0 upright, -1 flat). */
-    private fun back(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, f: Float, shape: () -> Unit) {
-        paper.shader = LinearGradient(x0, y0, x1, y1, 0xFFB4B9C3.toInt(), 0xFFECEEF1.toInt(), Shader.TileMode.CLAMP)
-        shape()
-        dark(x0, y0, x1, y1, 0.3f * (1f + f), 0.3f * (1f + f))
-        shape()
-    }
-
-    /**
-     * The upper or lower half of the sheet, with its right side turned over by [f] (1 flat, -1
-     * over): that side darkens as it turns, and its shadow runs over the left side before it lies
-     * on it. Its back lets the picture shine through a little.
-     */
-    private fun half(c: Canvas, upper: Boolean, f: Float, hw: Float, hh: Float) {
-        val t = if (upper) -hh else 0f
-        val b = if (upper) 0f else hh
+    /** The sheet's right side (or a part of it), turned over by [f] and standing up by [s]. */
+    private fun flap(c: Canvas, shape: Path, t: Float, b: Float, f: Float, s: Float, lx: Float) {
+        val over = (1f - f) / 2f
         c.save()
-        c.clipRect(-hw, t, 0f, b)
-        pic(c, 0f, 0f, 2 * hw, 2 * hh, rad)
-        if (f < 1f) {
-            dark(0f, 0f, -hw * (0.3f + 0.35f * (1f - f)), 0f, 0.5f * turn(f) + 0.12f, 0f)
-            c.drawRoundRect(-hw, -hh, hw, hh, rad, rad, paper)
-        }
-        c.restore()
+        c.scale(thin(f), 1f)
+        if (f <= 0f) c.drawPath(shape, sheet)
         c.save()
-        c.scale(if (abs(f) < 0.03f) 0.03f else f, 1f)
         c.clipRect(0f, t, hw, b)
-        if (f > 0f) {
-            pic(c, 0f, 0f, 2 * hw, 2 * hh, rad)
-            dark(0f, 0f, hw, 0f, 0.5f * (1f - f), 0.22f * (1f - f))
-            c.drawRoundRect(-hw, -hh, hw, hh, rad, rad, paper)
-        } else {
-            back(c, 0f, 0f, hw, 0f, f) { c.drawRoundRect(-hw, -hh, hw, hh, rad, rad, paper) }
-            pic(c, 0f, 0f, 2 * hw, 2 * hh, rad, 0.13f)
-        }
+        // The picture shines through the paper's back a little.
+        pic(c, 0f, 0f, w0, h0, rad, if (f > 0f) 1f else 0.1f)
         c.restore()
-        paper.shader = null
+        lit(c, shape, FoldLight.facing(f, s, lx) * if (f > 0f) 1f else -1f)
+        crook(c, shape, 0.4f * hw, 0f, s * over)
+        edge(c, shape, 4f * u, 0f, over * over * (1f - s))
+        c.restore()
+    }
+
+    /** Light on a side that faces the lamp by [face] (1 is lying flat). */
+    private fun lit(c: Canvas, shape: Path, face: Float) {
+        val b = FoldLight.bright(face)
+        ink.color = if (b < 1f) Color.BLACK else Color.WHITE
+        ink.alpha = ((if (b < 1f) 1f - b else min(1f, (b - 1f) * 4f)) * 255).roundToInt()
+        if (ink.alpha > 0) c.drawPath(shape, ink)
+    }
+
+    /** From [rgb] at the crease, [a] strong, to nothing at (x, y). */
+    private fun fade(c: Canvas, shape: Path, x: Float, y: Float, rgb: Int, a: Float) {
+        val n = (a.coerceIn(0f, 1f) * 255).roundToInt()
+        if (n == 0) return
+        paper.shader = LinearGradient(0f, 0f, x, y, (n shl 24) or rgb, rgb, Shader.TileMode.CLAMP)
+        c.drawPath(shape, paper)
+    }
+
+    /** Little light gets into the narrow end of the fold. */
+    private fun crook(c: Canvas, shape: Path, x: Float, y: Float, k: Float) = fade(c, shape, x, y, 0x000000, 0.4f * k)
+
+    /** The round of a finished crease catches the lamp. */
+    private fun edge(c: Canvas, shape: Path, x: Float, y: Float, k: Float) = fade(c, shape, x, y, 0xFFFFFF, 0.75f * k)
+
+    /** One grain of the shadow that the standing [flap] throws, with the lamp at ([x], [y]). */
+    private fun shadow(c: Canvas, flap: Path, two: Boolean, co: Float, si: Float, x: Float, y: Float, alpha: Int) {
+        if (alpha == 0) return
+        FoldLight.cast(two, co, si, x, y, cells)
+        cast.setValues(cells)
+        ink.alpha = alpha
+        c.save()
+        c.concat(cast)
+        c.drawPath(flap, ink)
+        c.restore()
+    }
+
+    /** The shadow on the screen below. The higher the flap stands, the softer and fainter is its part. */
+    private fun onScreen(c: Canvas, base: Path, flap: Path, two: Boolean, co: Float, si: Float, lx: Float, ly: Float, k: Float) {
+        val high = 15f * u
+        val soft = 1f + 1.4f * (1f - si)
+        // Once it is over, it hides behind the lying half's.
+        val part = if (co > 0f) 0.34f - 0.2f * si else 0.14f * si
+        ink.color = Color.BLACK
+        for (i in 0 until FoldLight.N) {
+            val dx = FoldLight.dx[i]
+            val dy = FoldLight.dy[i]
+            c.save()
+            c.translate(-high * (lx + 2.4f * dx), -high * (ly + 2.4f * dy))
+            ink.alpha = FoldLight.grain(0.34f * k, i)
+            c.drawPath(base, ink)
+            c.restore()
+            val x = lx + soft * dx
+            val y = ly + soft * dy
+            c.save()
+            c.translate(-high * x, -high * y)
+            shadow(c, flap, two, co, si, x, y, FoldLight.grain(part * k, i))
+            c.restore()
+        }
     }
 
     // ---- 6: it falls apart into dots that stream in ----

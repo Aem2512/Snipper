@@ -7,6 +7,9 @@
 
 
 
+## 0.5.1-beta.6
+- Paper Fold has new light and shadows. One lamp stays fixed over the screen, 25 degrees down and 30 degrees right of straight above. Each side gets as much light as it faces the lamp, and a standing side throws its real shadow, up and to the left: sharp at the crease, soft at its far edge.
+- New default speeds: Moving 2.0×, Folding 1.2×, Falling Into the Bin 2.0×. A speed you have set yourself stays.
 ## 0.5.1-beta.5
 - The live activity goes away after 2 minutes without a new snip or a touch in its tray (it was an hour).
 ## 0.5.1-beta.4

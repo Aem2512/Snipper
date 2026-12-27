@@ -1,10 +1,15 @@
 package keeper.aem
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
 
 /** A rectangle on screen, in px. */
 internal class Box(val l: Float, val t: Float, val w: Float, val h: Float) {
@@ -113,4 +118,56 @@ internal class FoldTimes(move: Float, fold: Float) {
     val fall = 576f / move
     val start = first + max(0f, second - 0.66f * fall)
     val lands = start + fall
+}
+
+/**
+ * The lamp over Paper Fold: straight above the screen, then moved 25 degrees down and 30 degrees
+ * to the right, so shadows fall up and to the left. It stays there while the sheet turns. It has
+ * a size, seen here as [N] points, which makes far shadows soft. No Android in here: tested in CI.
+ */
+internal object FoldLight {
+    private val RIGHT = tan(Math.toRadians(30.0)).toFloat()
+    private val DOWN = tan(Math.toRadians(25.0)).toFloat()
+    /** What is left of the light in full shadow. */
+    const val AMBIENT = 0.58f
+    const val N = 24
+    private const val SIZE = 0.2f
+    val dx = FloatArray(N) { (SIZE * sqrt((it + 0.5f) / N) * cos(it * 2.39996f)) }
+    val dy = FloatArray(N) { (SIZE * sqrt((it + 0.5f) / N) * sin(it * 2.39996f)) }
+
+    /** How far right and down the lamp is per unit of height, seen from a sheet turned clockwise by [turned] degrees. */
+    fun x(turned: Float): Float {
+        val r = Math.toRadians(turned.toDouble()).toFloat()
+        return RIGHT * cos(r) + DOWN * sin(r)
+    }
+
+    fun y(turned: Float): Float {
+        val r = Math.toRadians(turned.toDouble()).toFloat()
+        return DOWN * cos(r) - RIGHT * sin(r)
+    }
+
+    /**
+     * How much the picture side of a flap faces the lamp, 1 lying flat: [co] and [si] are the
+     * cosine and sine of how far it is turned, [l] the lamp's place across the crease. Below 0
+     * the lamp is on its back.
+     */
+    fun facing(co: Float, si: Float, l: Float) = co - si * l
+
+    fun bright(face: Float) = AMBIENT + (1f - AMBIENT) * max(0f, face)
+
+    /** Where a flap's shadow lies, as the 3x3 matrix of a Canvas. [low]: it turns about the x axis, else about the y axis. */
+    fun cast(low: Boolean, co: Float, si: Float, x: Float, y: Float, m: FloatArray) {
+        m.fill(0f)
+        m[0] = if (low) 1f else co - si * x
+        m[1] = if (low) -si * x else 0f
+        m[3] = if (low) 0f else -si * y
+        m[4] = if (low) co - si * y else 1f
+        m[8] = 1f
+    }
+
+    /** The alpha (0 to 255) of grain [i], so that all [N] on top of each other are [dark]. */
+    fun grain(dark: Float, i: Int): Int {
+        val each = (1f - (1f - dark).pow(1f / N)) * 255f
+        return (each + (i * 7 % N + 0.5f) / N).toInt()
+    }
 }

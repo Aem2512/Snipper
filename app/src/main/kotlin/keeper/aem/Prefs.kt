@@ -127,7 +127,7 @@ object Prefs {
     fun saveFx(c: Context) = sp(c).getInt(SAVE_FX, 0)
     fun saveFx(c: Context, v: Int) = sp(c).edit().putInt(SAVE_FX, v).apply()
 
-    fun percent(c: Context, key: String) = sp(c).getInt(key, 100).coerceIn(SPEED_MIN, SPEED_MAX)
+    fun percent(c: Context, key: String) = sp(c).getInt(key, if (key == SPEED_FOLD) 120 else 200).coerceIn(SPEED_MIN, SPEED_MAX)
     fun percent(c: Context, key: String, v: Int) = sp(c).edit().putInt(key, v).apply()
     fun speed(c: Context, key: String) = percent(c, key) / 100f
 

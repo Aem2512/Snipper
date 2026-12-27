@@ -89,6 +89,39 @@ class DeckMathTest {
         assertEquals(FoldTimes(1f, 1f).first, FoldTimes(1f, 1f).start, 0.01f)
     }
 
+    @Test fun foldShadowsFallUpAndLeft() {
+        val lx = FoldLight.x(0f)
+        val ly = FoldLight.y(0f)
+        assertEquals(0.5774f, lx, 0.001f)
+        assertEquals(0.4663f, ly, 0.001f)
+        // Flat is normal light, a side turning away from the lamp darkens, and its back catches more than flat.
+        assertEquals(1f, FoldLight.bright(FoldLight.facing(1f, 0f, lx)), 0.001f)
+        assertTrue(FoldLight.bright(FoldLight.facing(0.7f, 0.7f, lx)) < 0.8f)
+        assertTrue(FoldLight.bright(-FoldLight.facing(-0.87f, 0.5f, lx)) > 1f)
+        // Standing upright, the far edge's shadow lands left of the crease and higher up.
+        val m = FloatArray(9)
+        FoldLight.cast(false, 0f, 1f, lx, ly, m)
+        assertTrue(m[0] < 0f && m[3] < 0f)
+        // Lying flat, either way, the shadow is right under it.
+        FoldLight.cast(false, -1f, 0f, lx, ly, m)
+        assertEquals(-1f, m[0], 0f)
+        assertEquals(0f, m[3], 0f)
+        // The sheet's turn does not move the lamp.
+        val r = Math.toRadians(24.0)
+        val x = FoldLight.x(24f)
+        val y = FoldLight.y(24f)
+        assertEquals(lx, (x * Math.cos(r) - y * Math.sin(r)).toFloat(), 0.001f)
+        assertEquals(ly, (x * Math.sin(r) + y * Math.cos(r)).toFloat(), 0.001f)
+    }
+
+    @Test fun shadowGrainsAddUp() {
+        for (dark in listOf(0.14f, 0.34f, 0.42f)) {
+            var light = 1f
+            for (i in 0 until FoldLight.N) light *= 1f - FoldLight.grain(dark, i) / 255f
+            assertEquals(dark, 1f - light, 0.02f)
+        }
+    }
+
     @Test fun wavesStartAndArrive() {
         for (n in 1..20) for (i in 0 until n) {
             assertEquals(0f, DeckMath.wave(0f, i, n), 0f)
