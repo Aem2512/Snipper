@@ -55,6 +55,7 @@ Copy a verification code from one app and type it into another, keep a recipe on
 **And more**
 - Screenshot delay, copy to clipboard after each snip, and the choice to keep or replace old snips
 - History of past snips with a limit and a delete button
+- Live History: after a snip, your recent snips stay in the status bar as a live activity (Android 16 and later); tap it to swipe through them and bring one back
 - In-app updates from GitHub releases, verified against Snipper's signing key
 - Settings backup, import and reset, and a global Enabled switch
 

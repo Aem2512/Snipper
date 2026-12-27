@@ -227,7 +227,7 @@ private fun SettingsApp(tick: Int, start: String?) {
                         Screen.Style -> StylePage(back)
                         Screen.Buttons -> ButtonsPage(back)
                         Screen.Icons -> IconsPage(back)
-                        Screen.History -> HistoryPage(back)
+                        Screen.History -> HistoryPage(back, tick)
                         Screen.Updates -> UpdatesPage(back, tick)
                     }
                 }
@@ -368,6 +368,12 @@ private fun tick(ctx: Context) {
             vib.vibrate(e, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
         }
     } catch (_: Throwable) {
+    }
+}
+
+private fun askNotifications(ctx: Context) {
+    if (Build.VERSION.SDK_INT >= 33) {
+        (ctx as? ComponentActivity)?.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
     }
 }
 
@@ -1418,11 +1424,12 @@ private fun ButtonsPage(back: () -> Unit) {
 // ---------------------------------------------------------------- history
 
 @Composable
-private fun HistoryPage(back: () -> Unit) {
+private fun HistoryPage(back: () -> Unit, tick: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var gen by remember { mutableIntStateOf(0) }
     var on by remember { mutableStateOf(Prefs.on(ctx, Prefs.HISTORY)) }
+    var live by remember { mutableStateOf(Prefs.on(ctx, Prefs.LIVE)) }
     var limit by remember { mutableIntStateOf(Prefs.historyLimit(ctx)) }
     var askDelete by remember { mutableStateOf(false) }
     val files by produceState(emptyList<File>(), gen) { value = withContext(Dispatchers.IO) { History.list(ctx) } }
@@ -1430,7 +1437,7 @@ private fun HistoryPage(back: () -> Unit) {
     if (askDelete) {
         Confirm(
             "Delete History?", "All ${files.size} snips in History are deleted. This can't be undone. Snips on screen stay.", "Delete",
-            onConfirm = { scope.launch { withContext(Dispatchers.IO) { History.clear(ctx) }; gen++ } },
+            onConfirm = { scope.launch { withContext(Dispatchers.IO) { History.clear(ctx); LiveHistory.cancel(ctx) }; gen++ } },
         ) { askDelete = false }
     }
 
@@ -1454,6 +1461,39 @@ private fun HistoryPage(back: () -> Unit) {
                         cardListPosition = cardListPositionOf(1, 2),
                         onClick = { askDelete = true },
                     )
+                }
+            }
+            item {
+                GroupCard {
+                    // Coming back from the phone's settings or a permission question checks again.
+                    val asks = remember(tick) { !LiveHistory.canNotify(ctx) }
+                    val off = remember(tick) { LiveHistory.promotionOff(ctx) }
+                    val more = on && live && (asks || off)
+                    PrefSwitch("Live History", Prefs.LIVE, cardListPositionOf(0, if (more) 2 else 1),
+                        summary = "After a snip, your recent snips stay in the status bar for an hour. Tap to swipe through them and bring one back. Close History ends it.",
+                        icon = tile(COUIIcons.Show, 0xFF30B0C7), enabled = on) {
+                        live = it
+                        if (it && asks) askNotifications(ctx)
+                    }
+                    if (more && asks) {
+                        ArrowPreference(
+                            title = "Allow Notifications",
+                            summary = "Live History can't show without them.",
+                            startAction = tile(COUIIcons.Alarm, 0xFFFF3B30),
+                            statusText = "Allow",
+                            cardListPosition = cardListPositionOf(1, 2),
+                            onClick = { open(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) },
+                        )
+                    } else if (more) {
+                        ArrowPreference(
+                            title = "Allow Live Activities",
+                            summary = "Your phone has them turned off for Snipper, so this shows as an ordinary notification.",
+                            startAction = tile(COUIIcons.Help, 0xFFFF9500),
+                            statusText = "Allow",
+                            cardListPosition = cardListPositionOf(1, 2),
+                            onClick = { open(ctx, Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) },
+                        )
+                    }
                 }
             }
             item { SectionHeader("Keep the Last") }

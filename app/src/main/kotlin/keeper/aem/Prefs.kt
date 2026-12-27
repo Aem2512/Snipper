@@ -27,6 +27,8 @@ object Prefs {
     const val DELAY = "delay"
     const val HISTORY = "history"
     const val HISTORY_LIMIT = "historyLimit"
+    /** Recent snips as a live activity after each snip (see [LiveHistory]). */
+    const val LIVE = "liveHistory"
     const val QR = "qr"
     const val QR_OPEN = "qrOpen"
     const val QR_REMOVE = "qrRemove"
@@ -71,6 +73,7 @@ object Prefs {
         KEEP_AREA to false,
         COPY to false,
         HISTORY to true,
+        LIVE to true,
         QR to true,
         QR_OPEN to false,
         QR_REMOVE to false,
@@ -165,6 +168,17 @@ object History {
 
     fun clear(c: Context) {
         dir(c).listFiles()?.forEach { it.delete() }
+    }
+
+    /** A small version that still fills [w] x [h] px sharply when cropped to it, however long or flat the snip. Background thread. */
+    fun cover(f: File, w: Int, h: Int): Bitmap? = try {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
+        BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (_: Throwable) {
+        null
     }
 
     /** A small version for the History page. Background thread. */

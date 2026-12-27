@@ -47,6 +47,10 @@ class KeeperService : AccessibilityService() {
     private var edge: EdgeHandle? = null
     private var capturing = false
 
+    /** The recent snips, opened from [LiveHistory]. */
+    private var tray: HistoryTray? = null
+    private var trayComing = false
+
     private val buttonCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
         override fun onClicked(controller: AccessibilityButtonController) {
             if (enabled()) {
@@ -74,6 +78,7 @@ class KeeperService : AccessibilityService() {
                 updateEdge()
             }
             Prefs.HISTORY_LIMIT -> io.execute { History.trim(this) }
+            Prefs.HISTORY, Prefs.LIVE -> io.execute { LiveHistory.show(this) }
         }
     }
 
@@ -112,6 +117,7 @@ class KeeperService : AccessibilityService() {
         if (instance !== this) return
         // The frozen screenshot no longer matches the screen after a rotation.
         crop?.dismissNow()
+        tray?.removeNow()
         stage.removeNow()
         pins.forEach { it.onScreenChanged() }
         edge?.place()
@@ -124,6 +130,9 @@ class KeeperService : AccessibilityService() {
         Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(prefListener)
         crop?.dismissNow()
         crop = null
+        tray?.removeNow()
+        trayComing = false
+        LiveHistory.cancel(this)
         edge?.remove(animate = false)
         edge = null
         capturing = false
@@ -153,6 +162,8 @@ class KeeperService : AccessibilityService() {
             restorePins()
         } else {
             crop?.dismissNow()
+            closeTray()
+            LiveHistory.cancel(this)
             store.saveStates(pins.map { it.state })
             pins.toList().forEach { it.retire() }
             pins.clear()
@@ -181,6 +192,7 @@ class KeeperService : AccessibilityService() {
     fun capture(delayMs: Long, fromShade: Boolean) {
         if (instance !== this || capturing || crop != null || !enabled()) return
         capturing = true
+        closeTray()
         val wait = delayMs + 60 + Prefs.delay(this)
         // Snips and the edge handle fade out during the wait that is needed anyway, and are fully
         // gone a few frames before the screenshot, so it never shows them.
@@ -278,6 +290,51 @@ class KeeperService : AccessibilityService() {
         edge?.setHidden(false)
     }
 
+    // ---- recent snips ----
+
+    fun closeTray() {
+        trayComing = false
+        tray?.dismiss()
+    }
+
+    /**
+     * Opens the recent snips under the status bar, or closes them if they are open. Waits for the
+     * shade to close first, so the glass shows the app behind it.
+     */
+    fun openTray() {
+        if (instance !== this || !enabled() || capturing || crop != null) return
+        if (tray != null) {
+            closeTray()
+            return
+        }
+        if (trayComing) return
+        trayComing = true
+        performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        main.postDelayed({
+            snapshot { shot ->
+                if (instance !== this) {
+                    shot?.recycle()
+                    return@snapshot
+                }
+                io.execute {
+                    val snips = recentSnips(this)
+                    val small = shot?.let { blurredSmall(it) }
+                    shot?.recycle()
+                    main.post {
+                        if (instance !== this || !trayComing || capturing || crop != null) return@post
+                        trayComing = false
+                        if (snips.isEmpty()) {
+                            LiveHistory.cancel(this)
+                            return@post
+                        }
+                        tray = HistoryTray(this, snips, small) { if (tray === it) tray = null }
+                        tray?.show()
+                    }
+                }
+            }
+        }, 380L)
+    }
+
     // ---- pins ----
 
     fun canAddPin() = pins.size < MAX_PINS
@@ -307,7 +364,10 @@ class KeeperService : AccessibilityService() {
         val readQr = Prefs.on(this, Prefs.QR)
         io.execute {
             val saved = store.writeImage(state.id, bmp)
-            if (saved && history) History.add(this, store.file(state.id))
+            if (saved && history) {
+                History.add(this, store.file(state.id))
+                LiveHistory.show(this)
+            }
             val text = if (readQr) Qr.read(bmp) else null
             main.post {
                 if (instance !== this || pin !in pins) return@post

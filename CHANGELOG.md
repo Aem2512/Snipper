@@ -7,6 +7,10 @@
 
 
 
+## 0.5.1-beta.1
+- Live History: after you take a snip, your recent snips stay in the status bar as a live activity (an ordinary silent notification before Android 16). Tap it and a glass tray opens under the status bar: swipe through your last 20 snips and tap one to put it in the middle of the screen.
+- Its buttons: Browse opens the tray, New Snip takes another one, Close History ends it until your next snip. It also ends by itself an hour after the last snip.
+- On a locked phone the tray doesn't open. Live History has its own switch in Settings, History. It needs notifications allowed.
 ## 0.5.0-beta.9
 - Fixed: the automatic update check never ran on Android 14 and newer. It now starts by itself after this update. Check Now always worked.
 - For this, Snipper can now see whether the phone is online (Android's "view network connections", no question asked).
