@@ -81,6 +81,17 @@ internal class MorphStage(private val svc: KeeperService) {
         }
     }
 
+    /** Draws [p] here without waiting: its window already shows nothing. */
+    fun hold(p: Pin): Boolean {
+        svc.main.removeCallbacks(idle)
+        if (!attach()) return false
+        waiting.remove(p)
+        handing.remove(p)
+        items.getOrPut(p) { RenderNode("snip") }
+        view.invalidate()
+        return true
+    }
+
     /** A finger is on a snip: get the layer ready now, so the first animation frame isn't late. */
     fun warm() {
         attach()

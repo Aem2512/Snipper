@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -38,7 +39,7 @@ import kotlin.math.roundToInt
 internal class PastSnip(val file: File, val w: Int, val h: Int)
 
 /** The newest snips in History that can be read. Background thread. */
-internal fun recentSnips(svc: KeeperService): List<PastSnip> = History.list(svc).take(HistoryTray.MOST).mapNotNull { f ->
+internal fun loadRecent(svc: KeeperService): List<PastSnip> = History.list(svc).take(HistoryTray.MOST).mapNotNull { f ->
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.path, o)
     if (o.outWidth > 0 && o.outHeight > 0) PastSnip(f, o.outWidth, o.outHeight) else null
@@ -46,8 +47,9 @@ internal fun recentSnips(svc: KeeperService): List<PastSnip> = History.list(svc)
 
 /**
  * The live activity opened up: a glass tray under the status bar with the recent snips. Swipe
- * through them and tap one to put it in the middle of the screen. A touch anywhere else closes it
- * (and still reaches the app below), and so does leaving it alone for a while.
+ * through them and tap one to put it in the middle of the screen. Hold one to pick several, one by
+ * one: they are numbered, and Stack puts them on screen as one stack in that order. A touch
+ * anywhere else closes the tray (and still reaches the app below), and so does leaving it alone.
  */
 @SuppressLint("ClickableViewAccessibility")
 internal class HistoryTray(
@@ -88,7 +90,7 @@ internal class HistoryTray(
 
     private fun stayOpen() {
         svc.main.removeCallbacks(idle)
-        svc.main.postDelayed(idle, IDLE_MS)
+        svc.main.postDelayed(idle, if (picked.isEmpty()) IDLE_MS else 3 * IDLE_MS)
     }
 
     fun show() {
@@ -164,7 +166,9 @@ internal class HistoryTray(
             setPadding(edge, 0, edge, 0)
         }
         snips.forEachIndexed { i, p ->
-            strip.addView(thumb(p), LinearLayout.LayoutParams(widthOf(p), svc.dp(THUMB_H).roundToInt()).apply {
+            val cell = Cell(p)
+            cells[p] = cell
+            strip.addView(cell, LinearLayout.LayoutParams(widthOf(p), svc.dp(THUMB_H).roundToInt()).apply {
                 if (i > 0) marginStart = gap
             })
         }
@@ -176,15 +180,11 @@ internal class HistoryTray(
         root.addView(scroll, FrameLayout.LayoutParams(m, svc.dp(THUMB_H).roundToInt()).apply { topMargin = edge })
 
         val buttons = LinearLayout(svc).apply { orientation = LinearLayout.HORIZONTAL }
-        fun add(b: View, start: Int) = buttons.addView(b, LinearLayout.LayoutParams(0, m, 1f).apply { marginStart = start })
-        add(pill("New Snip", g.ink) {
-            dismiss()
-            svc.capture(delayMs = 200, fromShade = false)
-        }, 0)
-        add(pill("Close History", g.red) {
-            LiveHistory.cancel(svc)
-            dismiss()
-        }, gap)
+        fun add(b: View, share: Float, start: Int) =
+            buttons.addView(b, LinearLayout.LayoutParams(0, m, share).apply { marginStart = start })
+        add(copy, 0.85f, 0)
+        add(middle, 1f, gap)
+        add(last, 1.15f, gap)
         root.addView(buttons, FrameLayout.LayoutParams(m, svc.dp(40f).roundToInt(), Gravity.BOTTOM).apply {
             setMargins(edge, 0, edge, edge)
         })
@@ -194,7 +194,146 @@ internal class HistoryTray(
     private fun widthOf(p: PastSnip) =
         (svc.dp(THUMB_H) * p.w / p.h).coerceIn(svc.dp(68f), svc.dp(190f)).roundToInt()
 
-    private fun thumb(p: PastSnip): View {
+    // ---- picking several ----
+
+    private val picked = mutableListOf<PastSnip>()
+    private val cells = HashMap<PastSnip, Cell>()
+
+    private val copy = pill("Copy", g.ink) { copyPicked() }
+    private val middle = pill("New Snip", g.ink) {
+        if (picked.isEmpty()) {
+            dismiss()
+            svc.capture(delayMs = 200, fromShade = false)
+        } else {
+            showPicked()
+        }
+    }
+    private val last = pill("Close History", g.red) {
+        if (picked.isEmpty()) {
+            LiveHistory.cancel(svc)
+            dismiss()
+        } else {
+            picked.clear()
+            refresh()
+        }
+    }
+
+    /** A picture in the strip with its number while it is picked. */
+    private inner class Cell(val p: PastSnip) : FrameLayout(svc) {
+        val picture = thumb(p)
+        private val ring = View(svc).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = svc.dp(14f)
+                setStroke(svc.dp(3f).roundToInt(), g.accent)
+            }
+            alpha = 0f
+        }
+        private val number = TextView(svc).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(g.accent)
+            }
+            alpha = 0f
+            scaleX = 0.5f
+            scaleY = 0.5f
+        }
+
+        init {
+            val m = LayoutParams.MATCH_PARENT
+            addView(picture, LayoutParams(m, m))
+            addView(ring, LayoutParams(m, m))
+            val s = svc.dp(24f).roundToInt()
+            addView(number, LayoutParams(s, s, Gravity.TOP or Gravity.END).apply {
+                val e = svc.dp(6f).roundToInt()
+                setMargins(e, e, e, e)
+            })
+        }
+
+        /** [n]: its place among the picked ones (1 is the first), or 0. */
+        fun mark(n: Int, picking: Boolean) {
+            if (n > 0) number.text = "$n"
+            val on = if (n > 0) 1f else 0f
+            ring.animate().alpha(on).setDuration(svc.dur(180)).setInterpolator(EASE).start()
+            number.animate().alpha(on).scaleX(0.5f + 0.5f * on).scaleY(0.5f + 0.5f * on)
+                .setDuration(svc.dur(240)).setInterpolator(EASE).start()
+            picture.animate().alpha(if (picking && n == 0) 0.6f else 1f).setDuration(svc.dur(180)).setInterpolator(EASE).start()
+        }
+
+        /** A short nod: this is the one that was copied. */
+        fun nod() {
+            animate().scaleX(1.06f).scaleY(1.06f).setDuration(svc.dur(120)).setInterpolator(EASE).withEndAction {
+                animate().scaleX(1f).scaleY(1f).setDuration(svc.dur(300)).setInterpolator(EASE).start()
+            }.start()
+        }
+    }
+
+    private fun toggle(p: PastSnip) {
+        if (!picked.remove(p)) picked += p
+        refresh()
+        stayOpen()
+    }
+
+    private fun refresh() {
+        cells.forEach { (p, cell) -> cell.mark(picked.indexOf(p) + 1, picked.isNotEmpty()) }
+        say(copy, "Copy")
+        say(middle, when (picked.size) {
+            0 -> "New Snip"
+            1 -> "Show"
+            else -> "Stack ${picked.size}"
+        })
+        say(last, if (picked.isEmpty()) "Close History" else "Cancel")
+        last.setTextColor(if (picked.isEmpty()) g.red else g.ink)
+    }
+
+    /** Changes a button's label with a quick fade. */
+    private fun say(b: TextView, label: String) {
+        if (b.tag == label) return
+        b.tag = label
+        b.animate().cancel()
+        b.animate().alpha(0f).setDuration(svc.dur(80)).withEndAction {
+            b.text = label
+            b.animate().alpha(1f).setDuration(svc.dur(160)).start()
+        }.start()
+    }
+
+    /** Copies the picked snips, or the newest one when none is picked. */
+    private fun copyPicked() {
+        val list = picked.ifEmpty { snips.take(1) }.toList()
+        if (!svc.copyHistory(list.map { it.file })) {
+            copy.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            return
+        }
+        if (picked.isEmpty()) cells[list[0]]?.nod()
+        say(copy, "Copied")
+        copy.postDelayed({ if (!gone) say(copy, "Copy") }, 1400L)
+    }
+
+    /** One goes to the middle of the screen; several go there as one stack, the first in front. */
+    private fun showPicked() {
+        val list = picked.filter { it.file.exists() }
+        if (list.isEmpty() || svc.pins.size + (if (Prefs.on(svc, Prefs.KEEP_OLD)) list.size else 0) > KeeperService.MAX_PINS) {
+            middle.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            return
+        }
+        if (list.size == 1) {
+            svc.pinFromHistory(list[0].file)
+        } else {
+            val at = IntArray(2)
+            svc.pinStack(list.map { it.file }, list.map { p ->
+                val v = cells.getValue(p)
+                v.getLocationOnScreen(at)
+                RectF(at[0].toFloat(), at[1].toFloat(), (at[0] + v.width).toFloat(), (at[1] + v.height).toFloat())
+            })
+        }
+        svc.io.execute { LiveHistory.show(svc) }
+        dismiss()
+    }
+
+    private fun thumb(p: PastSnip): ImageView {
         val r = svc.dp(14f)
         return ImageView(svc).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -208,7 +347,17 @@ internal class HistoryTray(
                 setStroke(svc.dp(1f).roundToInt().coerceAtLeast(1), g.edge)
             }
             sinks(this)
-            setOnClickListener { pick(p, it) }
+            setOnClickListener {
+                if (gone) return@setOnClickListener
+                if (picked.isEmpty()) pick(p, it) else {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    toggle(p)
+                }
+            }
+            setOnLongClickListener {
+                if (!gone && p !in picked) toggle(p)
+                true   // gives the usual long-press buzz
+            }
             // One small job each, so a snip being saved never waits behind the whole strip.
             svc.io.execute {
                 if (gone) return@execute
@@ -230,7 +379,8 @@ internal class HistoryTray(
     private fun pill(label: String, ink: Int, action: () -> Unit) = TextView(svc).apply {
         text = label
         setTextColor(ink)
-        textSize = 14f
+        tag = label
+        textSize = 13.5f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER
         maxLines = 1

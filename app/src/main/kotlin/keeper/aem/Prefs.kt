@@ -27,8 +27,11 @@ object Prefs {
     const val DELAY = "delay"
     const val HISTORY = "history"
     const val HISTORY_LIMIT = "historyLimit"
-    /** Recent snips as a live activity after each snip (see [LiveHistory]). */
+    /** Recent snips as a live activity (see [LiveHistory]), and whether each new snip starts it. */
     const val LIVE = "liveHistory"
+    const val LIVE_AUTO = "liveAuto"
+    /** How a snip goes into the Save bubble: 0 a different way each time, else one of [SaveFx]'s. */
+    const val SAVE_FX = "saveFx"
     const val QR = "qr"
     const val QR_OPEN = "qrOpen"
     const val QR_REMOVE = "qrRemove"
@@ -74,6 +77,7 @@ object Prefs {
         COPY to false,
         HISTORY to true,
         LIVE to true,
+        LIVE_AUTO to true,
         QR to true,
         QR_OPEN to false,
         QR_REMOVE to false,
@@ -113,6 +117,9 @@ object Prefs {
 
     fun style(c: Context) = sp(c).getInt(STYLE, STYLE_THIN)
     fun style(c: Context, v: Int) = sp(c).edit().putInt(STYLE, v).apply()
+
+    fun saveFx(c: Context) = sp(c).getInt(SAVE_FX, 0)
+    fun saveFx(c: Context, v: Int) = sp(c).edit().putInt(SAVE_FX, v).apply()
 
     /** Snap distance in dp; 0 is off. */
     fun snap(c: Context) = sp(c).getInt(SNAP, 12)

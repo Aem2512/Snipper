@@ -7,6 +7,15 @@
 
 
 
+## 0.5.1-beta.2
+- Fixed: resizing, stacking and tap animations ran only a quarter of the way and then jumped to the end. They now play in full. This was the cause of the "too fast" and janky moves since 0.5.0-beta.4.
+- Stacks, made new. A stack is one thing now: the snips stand in a line going away from you.
+  - Make one: hold a snip over another for a moment. The other steps back to make room; let go. Or use Stack All in the long-press menu.
+  - Change the front snip: tap for the next one, which comes forward while the old one passes by you. Or slide along the dots under the stack: they open into small pictures, and the stack runs with your finger to any snip, either way.
+  - Unstack spreads the snips out in a wave. The accent glow, tilted snips and trailing pile are gone.
+- Save: six animations (Bubble Hug, Pocket, Droplet, Camera Roll, Paper Fold, Dots), each ending in a check. Shuffle plays a different one each time; pick one in Settings, Save Animation. The vacuum is gone.
+- Recent snips: hold one to pick several, numbered in the order you tap them. Stack puts them on screen as one stack, the first in front. New Copy button: copies the picked snips, or the newest one.
+- Settings, Live Activity: its switch, its permissions, and what starts it: every new snip, a new Recent Snips tile, holding the edge handle, or holding Snipper's icon.
 ## 0.5.1-beta.1
 - Live History: after you take a snip, your recent snips stay in the status bar as a live activity (an ordinary silent notification before Android 16). Tap it and a glass tray opens under the status bar: swipe through your last 20 snips and tap one to put it in the middle of the screen.
 - Its buttons: Browse opens the tray, New Snip takes another one, Close History ends it until your next snip. It also ends by itself an hour after the last snip.

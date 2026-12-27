@@ -17,7 +17,8 @@ class SnipActivity : Activity() {
         super.onCreate(savedInstanceState)
         val service = KeeperService.instance
         if (service != null && service.enabled()) {
-            service.capture(delayMs = 300, fromShade = false)
+            if (intent?.action == RECENT) service.recentSnips(fromShade = false)
+            else service.capture(delayMs = 300, fromShade = false)
         } else {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -27,6 +28,9 @@ class SnipActivity : Activity() {
     }
 
     companion object {
+        /** The icon's Recent Snips shortcut. */
+        private const val RECENT = "keeper.aem.RECENT"
+
         private fun alias(c: Context) = ComponentName(c, "keeper.aem.SnipLauncher")
 
         /** Is "Snip" shown in the app list? (On unless turned off: the manifest default.) */

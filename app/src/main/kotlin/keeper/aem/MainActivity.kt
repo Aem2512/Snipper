@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Guide, Main, Shortcut, Edge, Delay, Style, Buttons, History, Icons, Updates, Advanced, Versions }
+private enum class Screen { Guide, Main, Shortcut, Edge, Delay, Style, Buttons, SaveFx, History, Live, Icons, Updates, Advanced, Versions }
 
 @Composable
 private fun SettingsApp(tick: Int, start: String?) {
@@ -227,7 +227,9 @@ private fun SettingsApp(tick: Int, start: String?) {
                         Screen.Style -> StylePage(back)
                         Screen.Buttons -> ButtonsPage(back)
                         Screen.Icons -> IconsPage(back)
-                        Screen.History -> HistoryPage(back, tick)
+                        Screen.History -> HistoryPage(back)
+                        Screen.Live -> LivePage(back, tick) { screen = Screen.Edge }
+                        Screen.SaveFx -> SaveFxPage(back)
                         Screen.Updates -> UpdatesPage(back, tick)
                     }
                 }
@@ -371,9 +373,16 @@ private fun tick(ctx: Context) {
     }
 }
 
-private fun askNotifications(ctx: Context) {
-    if (Build.VERSION.SDK_INT >= 33) {
-        (ctx as? ComponentActivity)?.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
+/**
+ * Asks for notifications. Android shows its question only until it was refused; after that (or if
+ * [asked] before) the phone's own page for Snipper opens instead.
+ */
+private fun askNotifications(ctx: Context, asked: Boolean) {
+    val a = ctx as? ComponentActivity
+    if (Build.VERSION.SDK_INT >= 33 && a != null && !asked) {
+        a.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
+    } else {
+        open(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
     }
 }
 
@@ -592,7 +601,7 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
                     }
                     ArrowPreference(
                         title = "Edge Handle",
-                        summary = "A thin tab on the screen edge. Tap to snip, drag to move it.",
+                        summary = "A thin tab on the screen edge. Tap to snip, hold for recent snips, drag to move it.",
                         startAction = tile(COUIIcons.Sidebar, 0xFFFF9500),
                         statusText = edgeState,
                         cardListPosition = cardListPositionOf(i, n),
@@ -655,7 +664,7 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
             item { SectionHeader("Snips") }
             item {
                 GroupCard {
-                    val n = 4
+                    val n = 5
                     val shown = remember(tick) { Prefs.BUTTONS.count { Prefs.on(ctx, it) } }
                     ArrowPreference(
                         title = "Menu Buttons",
@@ -665,10 +674,17 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
                         cardListPosition = cardListPositionOf(0, n),
                         onClick = { go(Screen.Buttons) },
                     )
-                    PrefSwitch("Rounded Snip Corners", Prefs.ROUND, cardListPositionOf(1, n), icon = tile(COUIIcons.Favorites, 0xFFFF6B3D))
-                    PrefSwitch("Shadow", Prefs.SHADOW, cardListPositionOf(2, n),
+                    ArrowPreference(
+                        title = "Save Animation",
+                        startAction = tile(COUIIcons.Download, 0xFF34C759),
+                        statusText = remember(tick) { SAVE_FX.first { it.first == Prefs.saveFx(ctx) }.second },
+                        cardListPosition = cardListPositionOf(1, n),
+                        onClick = { go(Screen.SaveFx) },
+                    )
+                    PrefSwitch("Rounded Snip Corners", Prefs.ROUND, cardListPositionOf(2, n), icon = tile(COUIIcons.Favorites, 0xFFFF6B3D))
+                    PrefSwitch("Shadow", Prefs.SHADOW, cardListPositionOf(3, n),
                         summary = "A soft shadow so snips stand out from the real screen.", icon = tile(COUIIcons.Background, 0xFF8E5CF7))
-                    PrefSwitch("Enable Animations", Prefs.ANIM, cardListPositionOf(3, n), icon = tile(COUIIcons.Play, 0xFF34C759))
+                    PrefSwitch("Enable Animations", Prefs.ANIM, cardListPositionOf(4, n), icon = tile(COUIIcons.Play, 0xFF34C759))
                 }
             }
 
@@ -694,15 +710,30 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
                         title = "History",
                         startAction = tile(COUIIcons.Recent, 0xFFFF9F0A),
                         statusText = if (Prefs.on(ctx, Prefs.HISTORY)) "$historyCount" else "Off",
-                        cardListPosition = cardListPositionOf(0, 2),
+                        cardListPosition = cardListPositionOf(0, 3),
                         onClick = { go(Screen.History) },
+                    )
+                    val live = remember(tick) {
+                        when {
+                            !Prefs.on(ctx, Prefs.LIVE) || !Prefs.on(ctx, Prefs.HISTORY) -> "Off"
+                            !LiveHistory.canNotify(ctx) || LiveHistory.promotionOff(ctx) -> "Allow"
+                            else -> "On"
+                        }
+                    }
+                    ArrowPreference(
+                        title = "Live Activity",
+                        summary = "Your recent snips in the status bar",
+                        startAction = tile(COUIIcons.Notes, 0xFF30B0C7),
+                        statusText = live,
+                        cardListPosition = cardListPositionOf(1, 3),
+                        onClick = { go(Screen.Live) },
                     )
                     ArrowPreference(
                         title = "Close All Snips",
                         startAction = tile(COUIIcons.Close, 0xFF8E8E93),
                         statusText = if (pinsNow > 0) "$pinsNow" else "None",
                         enabled = pinsNow > 0,
-                        cardListPosition = cardListPositionOf(1, 2),
+                        cardListPosition = cardListPositionOf(2, 3),
                         onClick = {
                             val svc = KeeperService.instance
                             if (svc != null && svc.enabled()) svc.closeAll() else PinStore(ctx).clear()
@@ -746,13 +777,13 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
     }
 }
 
-private fun addTile(ctx: Context) {
+private fun addTile(ctx: Context, recent: Boolean = false) {
     if (Build.VERSION.SDK_INT < 33) return
     try {
         ctx.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
-            ComponentName(ctx, CaptureTile::class.java),
-            ctx.getString(R.string.tile_label),
-            android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_pin),
+            ComponentName(ctx, if (recent) HistoryTile::class.java else CaptureTile::class.java),
+            ctx.getString(if (recent) R.string.recent_label else R.string.tile_label),
+            android.graphics.drawable.Icon.createWithResource(ctx, if (recent) R.drawable.ic_history else R.drawable.ic_pin),
             ctx.mainExecutor,
         ) { }
     } catch (_: Exception) {
@@ -1146,7 +1177,7 @@ private fun EdgePage(back: () -> Unit) {
                         checked = on,
                         onCheckedChange = { on = it; Prefs.set(ctx, Prefs.EDGE, it) },
                         title = "Edge Handle",
-                        summary = "A thin tab on the screen edge. Tap it to snip, drag it up or down to move it.",
+                        summary = "A thin tab on the screen edge. Tap it to snip, hold it for your recent snips, drag it up or down to move it.",
                         startAction = tile(COUIIcons.Sidebar, 0xFFFF9500),
                         cardListPosition = cardListPositionOf(0, 1),
                     )
@@ -1415,7 +1446,7 @@ private fun ButtonsPage(back: () -> Unit) {
                 }
             }
             item {
-                Note("Drag a snip to see the bubbles at the bottom of the screen and drop it on one. Double-tap a snip for its original size.")
+                Note("Drag a snip to see the bubbles at the bottom of the screen and drop it on one. Double-tap a snip for its original size. Hold a snip over another to stack them.")
             }
         }
     }
@@ -1424,12 +1455,11 @@ private fun ButtonsPage(back: () -> Unit) {
 // ---------------------------------------------------------------- history
 
 @Composable
-private fun HistoryPage(back: () -> Unit, tick: Int) {
+private fun HistoryPage(back: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var gen by remember { mutableIntStateOf(0) }
     var on by remember { mutableStateOf(Prefs.on(ctx, Prefs.HISTORY)) }
-    var live by remember { mutableStateOf(Prefs.on(ctx, Prefs.LIVE)) }
     var limit by remember { mutableIntStateOf(Prefs.historyLimit(ctx)) }
     var askDelete by remember { mutableStateOf(false) }
     val files by produceState(emptyList<File>(), gen) { value = withContext(Dispatchers.IO) { History.list(ctx) } }
@@ -1461,39 +1491,6 @@ private fun HistoryPage(back: () -> Unit, tick: Int) {
                         cardListPosition = cardListPositionOf(1, 2),
                         onClick = { askDelete = true },
                     )
-                }
-            }
-            item {
-                GroupCard {
-                    // Coming back from the phone's settings or a permission question checks again.
-                    val asks = remember(tick) { !LiveHistory.canNotify(ctx) }
-                    val off = remember(tick) { LiveHistory.promotionOff(ctx) }
-                    val more = on && live && (asks || off)
-                    PrefSwitch("Live History", Prefs.LIVE, cardListPositionOf(0, if (more) 2 else 1),
-                        summary = "After a snip, your recent snips stay in the status bar for an hour. Tap to swipe through them and bring one back. Close History ends it.",
-                        icon = tile(COUIIcons.Show, 0xFF30B0C7), enabled = on) {
-                        live = it
-                        if (it && asks) askNotifications(ctx)
-                    }
-                    if (more && asks) {
-                        ArrowPreference(
-                            title = "Allow Notifications",
-                            summary = "Live History can't show without them.",
-                            startAction = tile(COUIIcons.Alarm, 0xFFFF3B30),
-                            statusText = "Allow",
-                            cardListPosition = cardListPositionOf(1, 2),
-                            onClick = { open(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) },
-                        )
-                    } else if (more) {
-                        ArrowPreference(
-                            title = "Allow Live Activities",
-                            summary = "Your phone has them turned off for Snipper, so this shows as an ordinary notification.",
-                            startAction = tile(COUIIcons.Help, 0xFFFF9500),
-                            statusText = "Allow",
-                            cardListPosition = cardListPositionOf(1, 2),
-                            onClick = { open(ctx, Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) },
-                        )
-                    }
                 }
             }
             item { SectionHeader("Keep the Last") }
@@ -1536,6 +1533,146 @@ private fun HistoryPage(back: () -> Unit, tick: Int) {
                     }
                 }
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- live activity
+
+@Composable
+private fun LivePage(back: () -> Unit, tick: Int, edge: () -> Unit) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(Prefs.on(ctx, Prefs.LIVE)) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    // Coming back from a question or the phone's settings checks again.
+    val notify = remember(tick) { LiveHistory.canNotify(ctx) }
+    val off = remember(tick) { LiveHistory.promotionOff(ctx) }
+    val saves = Prefs.on(ctx, Prefs.HISTORY)
+    val allow = {
+        askNotifications(ctx, asked)
+        asked = true
+    }
+    Page(title = "Live Activity", onBack = back, immersive = true) {
+        PageList {
+            item {
+                GroupCard {
+                    SwitchPreference(
+                        checked = on && saves,
+                        onCheckedChange = {
+                            on = it
+                            Prefs.set(ctx, Prefs.LIVE, it)
+                            if (it && !notify) allow()
+                        },
+                        title = "Live Activity",
+                        summary = if (saves) "Your recent snips stay in the status bar for an hour. Tap to swipe through them; hold one there to pick several and stack them."
+                        else "Turn on Save History first (Settings, History).",
+                        startAction = tile(COUIIcons.Notes, 0xFF30B0C7),
+                        cardListPosition = cardListPositionOf(0, 1),
+                        enabled = saves,
+                    )
+                }
+            }
+            item { SectionHeader("Permissions") }
+            item {
+                GroupCard {
+                    val n = if (Build.VERSION.SDK_INT >= 36) 2 else 1
+                    ArrowPreference(
+                        title = "Notifications",
+                        summary = if (notify) null else "The live activity can't show without them.",
+                        startAction = tile(COUIIcons.Alarm, 0xFFFF3B30),
+                        statusText = if (notify) "On" else "Allow",
+                        cardListPosition = cardListPositionOf(0, n),
+                        onClick = if (notify) null else allow,
+                    )
+                    if (n == 2) {
+                        ArrowPreference(
+                            title = "Live Activities",
+                            summary = if (off) "Off for Snipper, so it shows as an ordinary notification." else null,
+                            startAction = tile(COUIIcons.Ok, 0xFF34C759),
+                            statusText = if (off) "Allow" else "On",
+                            cardListPosition = cardListPositionOf(1, n),
+                            onClick = { open(ctx, Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) },
+                        )
+                    }
+                }
+            }
+            item { SectionHeader("Start It With") }
+            item {
+                GroupCard {
+                    val tiles = Build.VERSION.SDK_INT >= 33
+                    val n = if (tiles) 4 else 3
+                    var i = 0
+                    PrefSwitch("Every New Snip", Prefs.LIVE_AUTO, cardListPositionOf(i++, n),
+                        icon = tile(COUIIcons.Add, 0xFF0A84FF), enabled = on && saves)
+                    if (tiles) {
+                        ArrowPreference(
+                            title = "Quick Settings Tile",
+                            summary = "Recent Snips: opens them from anywhere",
+                            startAction = tile(COUIIcons.HorizontalSplit, 0xFF5856D6),
+                            statusText = "Add",
+                            cardListPosition = cardListPositionOf(i++, n),
+                            onClick = { addTile(ctx, recent = true) },
+                        )
+                    }
+                    ArrowPreference(
+                        title = "Hold the Edge Handle",
+                        startAction = tile(COUIIcons.Sidebar, 0xFFFF9500),
+                        statusText = if (Prefs.on(ctx, Prefs.EDGE)) "On" else "Off",
+                        cardListPosition = cardListPositionOf(i++, n),
+                        onClick = edge,
+                    )
+                    ArrowPreference(
+                        title = "Now",
+                        startAction = tile(COUIIcons.Play, 0xFF34C759),
+                        statusText = "Start",
+                        cardListPosition = cardListPositionOf(i, n),
+                        onClick = {
+                            val svc = KeeperService.instance
+                            if (svc == null) open(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) else {
+                                (ctx as? android.app.Activity)?.moveTaskToBack(true)
+                                svc.main.postDelayed({ svc.recentSnips(fromShade = false) }, 350L)
+                            }
+                        },
+                    )
+                }
+            }
+            item { Note("You can also hold Snipper's icon on the home screen and tap Recent Snips.") }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- save animation
+
+private val SAVE_FX = listOf(
+    Triple(SaveFx.SHUFFLE, "Shuffle", "A different one each time"),
+    Triple(SaveFx.HUG, "Bubble Hug", "The bubble grows around the snip and shrinks back with it"),
+    Triple(SaveFx.POCKET, "Pocket", "The bubble opens a slot and the snip slides in"),
+    Triple(SaveFx.DROP, "Droplet", "The snip rounds into a drop, falls in and sends out a ripple"),
+    Triple(SaveFx.ROLL, "Camera Roll", "The snip curves down and becomes the picture in the bubble"),
+    Triple(SaveFx.FOLD, "Paper Fold", "The snip folds up twice and drops in"),
+    Triple(SaveFx.DOTS, "Dots", "The snip breaks into dots that stream in"),
+)
+
+@Composable
+private fun SaveFxPage(back: () -> Unit) {
+    val ctx = LocalContext.current
+    var cur by remember { mutableIntStateOf(Prefs.saveFx(ctx)) }
+    Page(title = "Save Animation", onBack = back, immersive = true) {
+        PageList {
+            item {
+                GroupCard {
+                    SAVE_FX.forEachIndexed { i, (key, name, sum) ->
+                        RadioButtonPreference(
+                            title = name,
+                            summary = sum,
+                            selected = key == cur,
+                            onClick = { cur = key; Prefs.saveFx(ctx, key) },
+                            cardListPosition = cardListPositionOf(i, SAVE_FX.size),
+                        )
+                    }
+                }
+            }
+            item { Note("Plays when you drop a snip on the Save bubble.") }
         }
     }
 }

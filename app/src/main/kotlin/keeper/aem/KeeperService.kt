@@ -2,6 +2,7 @@ package keeper.aem
 
 import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -16,6 +17,7 @@ import android.service.quicksettings.TileService
 import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ExecutorService
@@ -118,6 +120,7 @@ class KeeperService : AccessibilityService() {
         // The frozen screenshot no longer matches the screen after a rotation.
         crop?.dismissNow()
         tray?.removeNow()
+        decks().forEach { it.finishNow() }
         stage.removeNow()
         pins.forEach { it.onScreenChanged() }
         edge?.place()
@@ -136,6 +139,7 @@ class KeeperService : AccessibilityService() {
         edge?.remove(animate = false)
         edge = null
         capturing = false
+        decks().forEach { it.letGo(forget = false) }
         pins.forEach { it.detach() }
         pins.clear()
         stage.removeNow()
@@ -165,6 +169,7 @@ class KeeperService : AccessibilityService() {
             closeTray()
             LiveHistory.cancel(this)
             store.saveStates(pins.map { it.state })
+            decks().forEach { it.letGo(forget = false) }
             pins.toList().forEach { it.retire() }
             pins.clear()
         }
@@ -197,6 +202,7 @@ class KeeperService : AccessibilityService() {
         // Snips and the edge handle fade out during the wait that is needed anyway, and are fully
         // gone a few frames before the screenshot, so it never shows them.
         val fade = dur((wait - 40).coerceIn(0, 200))
+        decks().forEach { it.finishNow() }
         pins.forEach {
             it.closeMenu()
             it.setHidden(true, fade)
@@ -292,6 +298,23 @@ class KeeperService : AccessibilityService() {
 
     // ---- recent snips ----
 
+    /** One of the triggers (tile, edge handle, icon shortcut): the live activity starts and the tray opens. */
+    fun recentSnips(fromShade: Boolean) {
+        io.execute { LiveHistory.show(this) }
+        openTray(fromShade)
+    }
+
+    /** Copies snips from History, all of them as one clip. */
+    fun copyHistory(files: List<File>): Boolean = try {
+        val uris = files.map { FileProvider.getUriForFile(this, "$packageName.files", it) }
+        val clip = ClipData.newUri(contentResolver, "Snipper", uris[0])
+        uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
     fun closeTray() {
         trayComing = false
         tray?.dismiss()
@@ -301,15 +324,17 @@ class KeeperService : AccessibilityService() {
      * Opens the recent snips under the status bar, or closes them if they are open. Waits for the
      * shade to close first, so the glass shows the app behind it.
      */
-    fun openTray() {
+    fun openTray(fromShade: Boolean = true) {
         if (instance !== this || !enabled() || capturing || crop != null) return
+        // Snips are private: nothing opens over a locked screen.
+        if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return
         if (tray != null) {
             closeTray()
             return
         }
         if (trayComing) return
         trayComing = true
-        performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        if (fromShade) performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
         main.postDelayed({
             snapshot { shot ->
                 if (instance !== this) {
@@ -317,7 +342,7 @@ class KeeperService : AccessibilityService() {
                     return@snapshot
                 }
                 io.execute {
-                    val snips = recentSnips(this)
+                    val snips = loadRecent(this)
                     val small = shot?.let { blurredSmall(it) }
                     shot?.recycle()
                     main.post {
@@ -332,7 +357,7 @@ class KeeperService : AccessibilityService() {
                     }
                 }
             }
-        }, 380L)
+        }, if (fromShade) 400L else 30L)
     }
 
     // ---- pins ----
@@ -366,7 +391,7 @@ class KeeperService : AccessibilityService() {
             val saved = store.writeImage(state.id, bmp)
             if (saved && history) {
                 History.add(this, store.file(state.id))
-                LiveHistory.show(this)
+                if (Prefs.on(this, Prefs.LIVE_AUTO)) LiveHistory.show(this)
             }
             val text = if (readQr) Qr.read(bmp) else null
             main.post {
@@ -421,8 +446,8 @@ class KeeperService : AccessibilityService() {
         if (!pins.remove(pin)) return
         val id = pin.state.id
         io.execute { store.deleteImage(id) }
-        // The rest of its stack closes up: the next snip takes the top, where this one was.
-        pin.state.stack?.let { layoutStack(it, animate = true, anchor = pin.targetRect()) }
+        // The rest of its stack closes up: the next snip comes to the front, where this one was.
+        if (pin.state.stack != null) pin.deck?.removed(pin)
         saveStates()
     }
 
@@ -436,6 +461,7 @@ class KeeperService : AccessibilityService() {
 
     /** Closes every snip; with [first], that one goes first and the rest follow in a quick cascade. */
     fun closeAll(first: Pin? = null) {
+        decks().forEach { it.letGo() }
         val list = pins.toList().sortedBy { if (it === first) 0 else 1 }
         if (first == null || !animOn()) {
             list.forEach { it.close() }
@@ -455,15 +481,20 @@ class KeeperService : AccessibilityService() {
             val loaded = states.mapNotNull { s -> store.readImage(s.id)?.let { s to it } }
             main.post {
                 if (instance !== this || !enabled()) return@post
-                for ((s, bmp) in loaded) {
-                    if (pins.any { it.state.id == s.id }) continue
-                    val pin = Pin(this, bmp, s)
-                    pins += pin
-                    pin.attachFromState()
-                }
-                pins.mapNotNull { it.state.stack }.distinct().forEach {
-                    layoutStack(it, animate = false)
-                    fixZ(it)
+                val new = loaded.filter { (s, _) -> pins.none { it.state.id == s.id } }.map { (s, b) -> Pin(this, b, s) }
+                pins += new
+                val stacks = new.filter { it.state.stack != null }.groupBy { it.state.stack }
+                for (pin in new) {
+                    val cards = stacks[pin.state.stack]?.sortedByDescending { it.state.stackAt }
+                    if (cards == null || cards.size < 2) {
+                        pin.state.stack = null
+                        pin.attachFromState()
+                    } else if (pin === cards[0]) {
+                        // The front one shows the whole stack; the others wait behind it, unseen.
+                        cards.drop(1).forEach { it.attachHidden() }
+                        pin.attachFromState()
+                        Deck(this, cards).restore()
+                    }
                 }
                 saveStates()
             }

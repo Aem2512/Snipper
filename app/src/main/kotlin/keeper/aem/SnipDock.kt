@@ -330,15 +330,20 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
         targets.firstOrNull { it.drop == Drop.CLOSE }?.openLid(false)
     }
 
-    /** A snip went into the Save button: it gives a small gulp. */
-    fun gulp(d: Drop) {
-        val t = targets.firstOrNull { it.drop == d } ?: return
-        if (gone || !svc.animOn()) return
-        t.sx.cancel()
-        t.sy.cancel()
-        t.root.animate().scaleX(1.36f).scaleY(1.36f).setDuration(110).setInterpolator(EASE).withEndAction {
-            t.root.animate().scaleX(1.24f).scaleY(1.24f).setDuration(260).setInterpolator(EASE).start()
-        }.start()
+    /** A button's middle and radius on screen. */
+    class Spot(val x: Float, val y: Float, val r: Float)
+
+    /**
+     * The Save button leaves its place to the one [SaveFx] draws there, which looks the same and
+     * then takes the snip in. Null when it isn't on screen.
+     */
+    fun giveSave(): Spot? {
+        val t = targets.firstOrNull { it.drop == Drop.SAVE } ?: return null
+        val c = centerOf(Drop.SAVE) ?: return null
+        t.cancel()
+        t.root.animate().cancel()
+        t.root.animate().alpha(0f).setStartDelay(40).setDuration(svc.dur(70)).start()
+        return Spot(c.x, c.y, size / 2f * t.root.scaleX)
     }
 
     /** Stays up for [ms] (a drop's animation), then sinks away. */

@@ -133,7 +133,7 @@ class HistoryReceiver : BroadcastReceiver() {
             KeeperService.instance?.closeTray()
             return
         }
-        // Snips are private: nothing opens over a locked screen.
+        // Snips are private: nothing happens over a locked screen.
         if (c.getSystemService(KeyguardManager::class.java).isDeviceLocked) return
         if (run(what)) return
         // Android may just have restarted Snipper for this tap: its service connects in a moment.

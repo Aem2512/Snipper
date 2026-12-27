@@ -49,7 +49,7 @@ jobs:
           cp CHANGELOG.md coui17/keeper/src/main/assets/CHANGELOG.md
           echo 'include(":keeper")' >> coui17/settings.gradle.kts
           cd coui17
-          ./gradlew --no-daemon :keeper:assembleRelease
+          ./gradlew --no-daemon :keeper:testDebugUnitTest :keeper:assembleRelease
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -60,6 +60,8 @@ jobs:
   # Holds the key. Runs only GitHub's and the Android SDK's own tools.
   sign-and-publish:
     needs: build
+    # Branch build-test only checks that it builds and passes its tests.
+    if: github.ref_name != 'build-test'
     runs-on: ubuntu-latest
     permissions:
       contents: write

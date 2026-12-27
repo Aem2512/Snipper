@@ -10,4 +10,14 @@
             android:targetClass="keeper.aem.SnipActivity"
             android:targetPackage="keeper.aem" />
     </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_recent"
+        android:shortcutId="recent"
+        android:shortcutShortLabel="@string/recent_label">
+        <intent
+            android:action="keeper.aem.RECENT"
+            android:targetClass="keeper.aem.SnipActivity"
+            android:targetPackage="keeper.aem" />
+    </shortcut>
 </shortcuts>

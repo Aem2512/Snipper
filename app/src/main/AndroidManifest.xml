@@ -128,6 +128,17 @@
         </service>
 
         <service
+            android:name=".HistoryTile"
+            android:exported="true"
+            android:icon="@drawable/ic_history"
+            android:label="@string/recent_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".UpdateJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />

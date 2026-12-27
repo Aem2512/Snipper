@@ -16,8 +16,8 @@ android {
         applicationId = "keeper.aem"
         minSdk = 31
         targetSdk = 35
-        versionCode = 36
-        versionName = "0.5.1-beta.1"
+        versionCode = 37
+        versionName = "0.5.1-beta.2"
     }
     buildTypes {
         release {
@@ -49,4 +49,5 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
     implementation("com.google.zxing:core:3.5.3")
+    testImplementation(libs.junit4)
 }

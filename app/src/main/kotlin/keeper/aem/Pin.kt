@@ -62,13 +62,20 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     /** Text of a QR code found in this snip, if any. */
     var qr: String? = null
 
-    enum class Role { SOLO, TOP, BEHIND, HIDDEN }
+    enum class Role { SOLO, TOP, HIDDEN }
 
-    /** Its place in a stack: on its own, on top, showing behind the top, or hidden further back. */
+    /** On its own, the front one of a stack (its window shows the whole stack), or one behind it (no window shown). */
     var role = Role.SOLO
         private set
 
-    /** The size it is shown at: its own [PinState.scale], or smaller while it sits behind a stack's top. */
+    /** The stack it is in. */
+    internal var deck: Deck? = null
+
+    /** A finger is on it, or it still moves from one: its stack waits with taking over. */
+    internal var restless = false
+        private set
+
+    /** The size it is shown at (its own [PinState.scale] once any resize ends). */
     var curScale = state.scale
         private set
 
@@ -113,89 +120,38 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
 
     // ---- window ----
 
-    /** Shadow (or reveal) margin; the glow and a tilted snip behind a stack need more, see [refreshPad]. */
-    private var basePad = 0
-    private var glowPad = 0
-    /** The margin the window was last laid out with. */
+    /** The margins the window was last laid out with: all round, and above for a stack's others. */
     private var lpPad = 0
+    private var lpPeek = 0
+    private val peek get() = if (role == Role.TOP) svc.dp(DeckMath.PEEK + 2f).roundToInt() else 0
 
     private fun readStyle() {
         shadowOn = Prefs.on(svc, Prefs.SHADOW)
-        basePad = when {
+        pad = when {
             shadowOn -> svc.dp(20f).roundToInt()
             svc.animOn() -> svc.dp(6f).roundToInt()   // room for the reveal's small overshoot
             else -> 0
         }
         // One fixed, rounded-square corner for every snip, whatever its size.
         radius = if (Prefs.on(svc, Prefs.ROUND)) svc.dp(12f) else 0f
-        refreshPad()
     }
 
-    private fun refreshPad() {
-        val rot = if (role == Role.BEHIND || tiltNow != 0f) (max(iw, ih) * 0.09f + svc.dp(4f)).roundToInt() else 0
-        pad = max(basePad + rot, glowPad)
-    }
+    internal val corner get() = radius
 
     private fun setLayout() {
-        refreshPad()
         lpPad = pad
+        lpPeek = peek
         lp.width = iw + 2 * pad
-        lp.height = ih + 2 * pad
+        lp.height = ih + 2 * pad + lpPeek
         lp.x = posX.roundToInt() - pad
-        lp.y = posY.roundToInt() - pad
+        lp.y = posY.roundToInt() - pad - lpPeek
     }
 
     private fun update() {
         setLayout()
         if (!attached) return
         pushLayout()
-        if (role == Role.TOP) svc.followTop(this, animate = false)
     }
-
-    // ---- changing a stack's top snip with a tap: it floats away into a soft blur, the next rises ----
-
-    /** Extra blur (px) and opacity while it floats on the stage. */
-    private var floatBlur = 0f
-    private var floatAlpha = 1f
-    private var floatAnim: ValueAnimator? = null
-
-    /** Eases its float blur and opacity to [blur] and [alpha] over [ms]; [end] runs when it gets there. */
-    fun floatTo(blur: Float, alpha: Float, ms: Long, curve: android.animation.TimeInterpolator, end: () -> Unit = {}) {
-        floatAnim?.cancel()
-        if (!svc.animOn()) {
-            floatBlur = 0f
-            floatAlpha = 1f
-            end()
-            return
-        }
-        val b0 = floatBlur
-        val a0 = floatAlpha
-        floatAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ms
-            interpolator = curve
-            addUpdateListener {
-                val t = it.animatedValue as Float
-                floatBlur = b0 + (blur - b0) * t
-                floatAlpha = a0 + (alpha - a0) * t
-                view.invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: Animator) {
-                    cancelled = true
-                }
-
-                override fun onAnimationEnd(animation: Animator) {
-                    if (floatAnim === animation) floatAnim = null
-                    if (cancelled) return
-                    end()
-                    if (svc.stage.has(this@Pin)) svc.main.post { svc.stage.checkIdle() }
-                }
-            })
-            start()
-        }
-    }
-
 
     /**
      * Sends [lp] to the window. While the snip is being handed over to the [MorphStage] (still
@@ -297,7 +253,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
 
     /** Screen rotated or resized: keep the same relative place. */
     fun onScreenChanged() {
-        if (!attached || closing || role == Role.BEHIND || role == Role.HIDDEN) return
+        if (!attached || closing || role == Role.HIDDEN) return
         stopMotion()
         closeMenu()
         endDrag()
@@ -306,6 +262,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         posY = state.cy * s.y - ih / 2f
         clampNow()
         update()
+        deck?.settled()
     }
 
     private fun updateFractions() {
@@ -331,7 +288,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     }
 
     private fun applyTouchable() {
-        lp.flags = if (state.locked || role == Role.BEHIND || role == Role.HIDDEN) {
+        lp.flags = if (state.locked || role == Role.HIDDEN) {
             lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         } else {
             lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -345,7 +302,13 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     fun setHidden(hide: Boolean, fadeMs: Long = 0) {
         if (!attached || closing || hide == hidden) return
         hidden = hide
-        if (hide) endDrag()
+        if (role == Role.HIDDEN) return
+        if (hide) {
+            endDrag()
+            deck?.away()
+        } else {
+            deck?.settled()
+        }
         view.animate().cancel()
         knob?.animate()?.cancel()
         endReveal()
@@ -367,7 +330,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
             view.scaleX = 1f
             view.scaleY = 1f
             view.visibility = View.VISIBLE
-            view.animate().alpha(shownAlpha()).setDuration(svc.dur(260)).setInterpolator(EASE).start()
+            view.animate().alpha(state.alpha).setDuration(svc.dur(260)).setInterpolator(EASE).start()
             knob?.let {
                 it.alpha = 0f
                 it.visibility = View.VISIBLE
@@ -418,6 +381,8 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         dragging = false
         dock?.removeNow()
         dock = null
+        behindFade?.cancel()
+        roomOff()
         menu?.removeNow()
         menu = null
         knob?.let { svc.wm.removeQuietly(it) }
@@ -431,7 +396,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     // ---- motion ----
 
     private fun stopMotion() {
-        cancelFollow()
         finishMorph(runEnd = true)
         anim?.cancel()
         flingX?.cancel()
@@ -443,6 +407,8 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     private fun saveSpot() {
         updateFractions()
         svc.saveStates()
+        restless = false
+        deck?.settled()
     }
 
     /** Springs back inside the screen if needed, then saves the position. */
@@ -590,23 +556,15 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     private var morphRect: RectF? = null
     private var blurX = 0f
     private var blurY = 0f
-    private var genieOn = false
+    /** Going into the Save bubble. */
+    private var fx: SaveFx? = null
     /** The move waits until the stage shows it (so it never runs ahead while still in its window). */
     private var pendingStart = false
 
     /** Still moving (the stage keeps drawing it until nothing in it moves). */
-    val animating get() = morphAnim != null || following || genieOn || flying || glowStaged || floatAnim != null
+    val animating get() = morphAnim != null || fx != null || deck?.active == true
 
-    /** Glowing: drawn on the stage, so the window can grow for the glow without a jump. */
-    private var glowStaged = false
-
-    /** This snip and the rest of its stack: they go on the stage together, so their order stays right. */
-    private fun stageGroup(): List<Pin> {
-        val m = svc.stackOf(state.stack).filter { it.attached && !it.hidden && !it.closing }
-        return if (this in m) m else m + this
-    }
-
-    private fun toStage(group: List<Pin> = stageGroup()): Boolean {
+    private fun toStage(group: List<Pin> = listOf(this)): Boolean {
         if (!attached || hidden) return false
         group.forEach { if (it.stageSt == StageSt.OFF) it.stageSt = StageSt.TAKING }
         if (svc.stage.take(group)) return true
@@ -614,10 +572,43 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         return false
     }
 
+    private var onStaged: (() -> Unit)? = null
+
+    /** Hands [group] over to the stage for this snip's stack; false: it can't. */
+    internal fun enterStage(group: List<Pin>) = toStage(group)
+
+    /** Runs [f] once the stage shows it (now, if it already does), so nothing moves in two places. */
+    internal fun whenStaged(f: () -> Unit) {
+        if (stageSt != StageSt.TAKING) {
+            f()
+            return
+        }
+        val before = onStaged
+        onStaged = {
+            before?.invoke()
+            f()
+        }
+        val mine = onStaged
+        svc.main.postDelayed({ if (mine != null && onStaged === mine) runStaged() }, 200L)
+    }
+
+    private fun runStaged() {
+        val f = onStaged
+        onStaged = null
+        f?.invoke()
+    }
+
+    /** Its window shows nothing now, so it can be on the stage at once. */
+    internal fun armOnStage() {
+        stageSt = StageSt.ON
+        view.onStage = true
+    }
+
     /** The stage has shown it: its own window hides it, and once that is on screen, may move. */
     internal fun stageShown() {
         if (stageSt != StageSt.TAKING) return
         stageSt = StageSt.HIDING
+        runStaged()
         if (pendingStart) {
             pendingStart = false
             morphAnim?.start()
@@ -642,6 +633,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         stageSt = StageSt.OFF
         view.onStage = false
         morphRect = null
+        deck?.stageDone()
         if (layoutDirty) pushLayout()
         view.invalidate()
     }
@@ -650,12 +642,16 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     internal fun stageRelease(done: () -> Unit) {
         if (stageSt == StageSt.OFF) {
             done()
+            deck?.stageDone()
             return
         }
         stageSt = StageSt.OFF
         if (layoutDirty) pushLayout()
         view.onStage = false
-        awaitPlaced(0, done)
+        awaitPlaced(0) {
+            done()
+            deck?.stageDone()
+        }
     }
 
     private fun awaitPlaced(tries: Int, done: () -> Unit) {
@@ -686,14 +682,19 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
 
     /** Draws it on the stage's canvas (screen coordinates). */
     internal fun drawOnStage(c: Canvas, node: RenderNode) {
-        if (genieOn) {
-            view.drawGenie(c)
+        fx?.let {
+            it.draw(c)
+            return
+        }
+        val d = deck
+        if (d != null && d.active) {
+            if (d.host === this) d.draw(c)
             return
         }
         val r = morphRect ?: targetRect()
         val e = pad.toFloat() + 2f
         val l = kotlin.math.floor(r.left - e).toInt()
-        val t = kotlin.math.floor(r.top - e).toInt()
+        val t = kotlin.math.floor(r.top - e - peek).toInt()
         val rr = kotlin.math.ceil(r.right + e).toInt()
         val b = kotlin.math.ceil(r.bottom + e).toInt()
         node.setPosition(l, t, rr, b)
@@ -701,39 +702,36 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         rc.translate(-l.toFloat(), -t.toFloat())
         view.paint(rc, r)
         node.endRecording()
-        node.setAlpha(view.alpha * floatAlpha)
+        node.setAlpha(view.alpha)
         node.setPivotX(r.centerX() - l)
         node.setPivotY(r.centerY() - t)
         node.setScaleX(view.scaleX)
         node.setScaleY(view.scaleY)
         node.setRenderEffect(
-            if (max(blurX, floatBlur) < 0.6f && max(blurY, floatBlur) < 0.6f) null
-            else RenderEffect.createBlurEffect(max(max(blurX, floatBlur), 0.1f), max(max(blurY, floatBlur), 0.1f), Shader.TileMode.DECAL)
+            if (blurX < 0.6f && blurY < 0.6f) null
+            else RenderEffect.createBlurEffect(max(blurX, 0.1f), max(blurY, 0.1f), Shader.TileMode.DECAL)
         )
         c.drawRenderNode(node)
+        if (role == Role.TOP) d?.drawPillOver(c, r)
     }
 
     /**
      * Springs from where it is drawn now to [scale] at ([x], [y]), drawn on the [MorphStage] (its
-     * window moves there at once, hidden). [velocity] (screen px/s along the move) starts it
-     * already moving, e.g. from a flick; [follow] = false keeps a stack's snips behind where they
-     * are (while the top is thrown aside).
+     * window moves there at once, hidden).
      */
     fun morphTo(
         scale: Float, x: Float, y: Float, animate: Boolean, done: (() -> Unit)? = null,
-        stiffness: Float = 340f, damping: Float = 0.88f, velocity: Float = 0f, follow: Boolean = true,
+        stiffness: Float = 230f, damping: Float = 0.9f,
     ) {
         val from = shownRect()
         finishMorph(runEnd = false)
-        cancelFollow()
+        if (animate) deck?.away()
         curScale = scale
         posX = x
         posY = y
         val to = targetRect()
-        if (role == Role.TOP && follow) svc.followTop(this, animate)
         val same = kotlin.math.abs(from.left - to.left) < 0.5f && kotlin.math.abs(from.top - to.top) < 0.5f &&
             kotlin.math.abs(from.width() - to.width()) < 0.5f && kotlin.math.abs(from.height() - to.height()) < 0.5f
-        refreshPad()
         setLayout()
         if (!animate || !svc.animOn() || !attached || hidden || same || !toStage()) {
             pushLayout()
@@ -745,7 +743,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         pushLayout()
         val r = RectF(from)
         morphRect = r
-        val dist = hypot(to.centerX() - from.centerX(), to.centerY() - from.centerY())
         val maxBlur = svc.dp(9f)
         fun frame(t: Float, v: Float) {
             r.set(
@@ -760,8 +757,10 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         frame(0f, 0f)
         morphEnd = done
         morphAnim = SpringAnimation(FloatValueHolder(0f)).apply {
+            // It runs from 0 to 1. By default the library is content within 0.75 of the goal (its
+            // unit is a pixel), so it jumped to the end after a quarter of the way.
+            minimumVisibleChange = 0.001f
             spring = SpringForce(1f).setStiffness(stiffness).setDampingRatio(damping)
-            if (velocity != 0f && dist > 1f) setStartVelocity((velocity / dist).coerceIn(-40f, 40f))
             addUpdateListener { _, v, vel -> frame(v, vel) }
             addEndListener { _, canceled, _, _ -> if (!canceled) finishMorph(runEnd = true) }
         }
@@ -796,201 +795,207 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         if (svc.stage.has(this)) svc.main.post { svc.stage.checkIdle() }
     }
 
-    // ---- following the top of a stack while it is dragged ----
+    // ---- its part in a stack (see Deck) ----
 
-    private val followX: SpringAnimation by lazy { followSpring { posX = it } }
-    private val followY: SpringAnimation by lazy { followSpring { posY = it } }
-    private var following = false
+    /** Hidden while a screenshot is taken. */
+    internal val isAway get() = hidden
 
-    private fun followSpring(set: (Float) -> Unit): SpringAnimation = SpringAnimation(FloatValueHolder(0f)).apply {
-        spring = SpringForce(0f).setDampingRatio(0.9f)
-        addUpdateListener { _, v, _ ->
-            set(v)
-            update()
-        }
-        addEndListener { _, _, _, _ ->
-            if (!followX.isRunning && !followY.isRunning) {
-                following = false
-                if (svc.stage.has(this@Pin)) svc.stage.checkIdle()
-            }
-        }
+    /** Its own size, centred on ([cx], [cy]), with some of it always on screen. */
+    internal fun boxAt(cx: Float, cy: Float): Box {
+        val w = (bmp.width * state.scale).roundToInt().coerceAtLeast(1).toFloat()
+        val h = (bmp.height * state.scale).roundToInt().coerceAtLeast(1).toFloat()
+        val s = svc.screenSize()
+        val kx = min(svc.dp(40f), w)
+        val ky = min(svc.dp(40f), h)
+        return Box((cx - w / 2f).coerceIn(kx - w, s.x - kx), (cy - h / 2f).coerceIn(ky - h, s.y - ky), w, h)
     }
 
-    private fun cancelFollow() {
-        if (!following) return
-        following = false
-        followX.cancel()
-        followY.cancel()
+    /** Draws it as one card of a stack. */
+    internal fun card(c: Canvas, r: RectF, shadow: Float, dim: Float, edge: Float) = view.paintCard(c, r, shadow, dim, edge)
+
+    /** Draws just the picture, filling [r] (its middle, if the shape differs). */
+    internal fun picture(c: Canvas, r: RectF, corner: Float, a: Float) = view.picture(c, r, corner, a)
+
+    private var small: Bitmap? = null
+
+    /** A small version for the strip. */
+    internal fun mini(): Bitmap? = small ?: Deck.shrink(bmp, svc.dp(34f).roundToInt()).also { small = it }
+
+    private fun place(b: Box) {
+        posX = b.l
+        posY = b.t
+        curScale = state.scale
     }
 
     /**
-     * Behind a dragged stack: trails towards ([x], [y]) on a spring that is softer the further
-     * back it sits ([depth] 1..4), like a dragged pile of photos. A size change is applied at once.
+     * Becomes the front one of its stack or a snip on its own, at [b] (null: where it is). [staged]:
+     * the stage draws it now, and its window takes over later. [fade]: eases in.
      */
-    fun followTo(scale: Float, x: Float, y: Float, depth: Int) {
-        if (kotlin.math.abs(scale - curScale) > 0.0001f || !attached || !svc.animOn() || morphAnim != null) {
-            morphTo(scale, x, y, animate = false)
-            return
+    internal fun showAs(r: Role, b: Box?, staged: Boolean, fade: Boolean = false) {
+        role = r
+        if (b != null) {
+            stopMotion()
+            place(b)
+            view.scaleX = 1f
+            view.scaleY = 1f
         }
-        val stiff = when (depth) {
-            1 -> 900f
-            2 -> 620f
-            3 -> 450f
-            else -> 340f
-        }
-        if (!following) {
-            following = true
-            followX.setStartValue(posX)
-            followY.setStartValue(posY)
-        }
-        followX.spring.stiffness = stiff
-        followY.spring.stiffness = stiff
-        followX.animateToFinalPosition(x)
-        followY.animateToFinalPosition(y)
+        roomOff()
+        behindA = if (state.alpha > 0.99f) 1f else 0f
+        if (staged && stageSt == StageSt.OFF) armOnStage()
+        applyTouchable()
+        view.animate().cancel()
+        val ease = fade && svc.animOn()
+        view.alpha = if (ease) 0f else state.alpha
+        if (!hidden) view.visibility = View.VISIBLE
+        if (ease) view.animate().alpha(state.alpha).setDuration(260).setInterpolator(EASE).start()
+        updateFractions()
+        setLayout()
+        pushLayout()
+        view.invalidate()
     }
 
-    // ---- tilt (snips behind a stack's top lie at an angle) ----
+    /** Goes behind the front one of its stack: its window shows nothing. */
+    internal fun goHidden() {
+        role = Role.HIDDEN
+        restless = false
+        stopMotion()
+        closeMenu()
+        hideKnob()
+        endReveal()
+        cancelPress()
+        roomOff()
+        view.animate().cancel()
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.alpha = 0f
+        view.visibility = View.INVISIBLE
+        svc.stage.forget(this)
+        stageSt = StageSt.OFF
+        layoutDirty = false
+        view.onStage = false
+        applyTouchable()
+        setLayout()
+        pushLayout()
+    }
 
-    private var tiltNow = 0f
-    private var tiltAnim: ValueAnimator? = null
+    /** Its place while the stage draws it on the way there. */
+    internal fun moveBox(b: Box) {
+        stopMotion()
+        place(b)
+        setLayout()
+        pushLayout()
+    }
 
-    private fun animateTilt(to: Float) {
-        tiltAnim?.cancel()
-        if (!svc.animOn() || !attached) {
-            tiltNow = to
-            view.invalidate()
+    /** Back inside the screen if it ended outside, and its place is saved. */
+    internal fun comeInside() {
+        if (attached && !closing && role != Role.HIDDEN) settle()
+    }
+
+    /** Ready to join a stack: nothing of its own goes on, and it can be touched again. */
+    internal fun freeForStack() {
+        stopMotion()
+        closeMenu()
+        endReveal()
+        restless = false
+        if (state.locked) {
+            state.locked = false
+            hideKnob()
+        }
+    }
+
+    /** Added from History as part of a stack: a window that shows nothing yet. */
+    internal fun attachHidden() {
+        readStyle()
+        role = Role.HIDDEN
+        val s = svc.screenSize()
+        place(boxAt(s.x / 2f, s.y / 2f))
+        applyTouchable()
+        setLayout()
+        view.alpha = 0f
+        view.visibility = View.INVISIBLE
+        try {
+            svc.wm.addView(view, lp)
+        } catch (_: Exception) {
+            svc.removePin(this)
             return
         }
-        tiltAnim = ValueAnimator.ofFloat(tiltNow, to).apply {
-            duration = 420
+        attached = true
+        z = ++svc.zCounter
+    }
+
+    internal fun showAlone(cx: Float, cy: Float) = showAs(Role.SOLO, boxAt(cx, cy), staged = false, fade = true)
+
+    // ---- making room: another snip is held over this one ----
+
+    private var roomT = 0f
+    private val roomAt = FloatValueHolder(0f)
+    private val roomSpring by lazy {
+        SpringAnimation(roomAt).apply {
+            minimumVisibleChange = 0.002f
+            spring = SpringForce(0f).setStiffness(420f).setDampingRatio(0.78f)
+            addUpdateListener { _, v, _ -> room(v) }
+        }
+    }
+
+    internal val roomDim get() = 0.16f * roomT
+
+    private fun room(v: Float) {
+        roomT = v
+        view.scaleX = 1f - 0.075f * v
+        view.scaleY = 1f - 0.075f * v
+        view.translationY = -svc.dp(12f) * v
+        view.invalidate()
+    }
+
+    /** It steps back and up, darker, so the snip held over it has a place in front; or comes back. */
+    internal fun makeRoom(on: Boolean) {
+        if (!attached || closing) return
+        if (!svc.animOn()) {
+            room(if (on) 1f else 0f)
+            return
+        }
+        cancelPress()
+        roomAt.value = roomT
+        roomSpring.animateToFinalPosition(if (on) 1f else 0f)
+    }
+
+    private fun roomOff() {
+        if (roomT == 0f) return
+        roomSpring.cancel()
+        room(0f)
+        roomAt.value = 0f
+    }
+
+    /** Where it is seen now, making room included. */
+    internal fun seenRect(): RectF {
+        val r = shownRect()
+        if (roomT == 0f) return r
+        val k = 1f - 0.075f * roomT
+        val px = lp.x + lp.width / 2f
+        val py = lp.y + lp.height / 2f
+        val y = -svc.dp(12f) * roomT
+        return RectF(px + (r.left - px) * k, py + (r.top - py) * k + y, px + (r.right - px) * k, py + (r.bottom - py) * k + y)
+    }
+
+    /** How much the others of its stack show behind it: not at all behind a see-through snip. */
+    private var behindA = if (state.alpha > 0.99f) 1f else 0f
+    private var behindFade: ValueAnimator? = null
+
+    private fun fadeBehind() {
+        behindFade?.cancel()
+        behindFade = ValueAnimator.ofFloat(behindA, if (state.alpha > 0.99f) 1f else 0f).apply {
+            duration = svc.dur(220)
             interpolator = EASE
             addUpdateListener {
-                tiltNow = it.animatedValue as Float
+                behindA = it.animatedValue as Float
                 view.invalidate()
             }
             start()
         }
     }
 
-    // ---- glow (another snip held over this one) ----
-
-    private var glowT = 0f
-    private var glowFade: ValueAnimator? = null
-    private var breathe: ValueAnimator? = null
-    private var breath = 1f
-    private var waveT = 0f
-    private val accent = Glass(svc).accent
-
-    private fun setGlowPad(on: Boolean) {
-        val p = if (on) svc.dp(64f).roundToInt() else 0
-        if (p == glowPad) return
-        glowPad = p
-        if (attached && morphAnim == null) update()
-    }
-
-    private fun startBreathing() {
-        if (breathe != null) return
-        // An uneven, half breath: two slow waves that never quite line up.
-        breathe = ValueAnimator.ofFloat(0f, 1000f).apply {
-            duration = 1_000_000L
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener {
-                val t = (it.animatedValue as Float) * 1.0f
-                waveT = t
-                breath = 0.72f + 0.17f * kotlin.math.sin(t * 1.75f) + 0.11f * kotlin.math.sin(t * 3.1f + 1.3f)
-                if (glowT > 0f) view.invalidate()
-            }
-            start()
-        }
-    }
-
-    private fun fadeGlow(to: Float, ms: Long, curve: android.animation.TimeInterpolator, end: () -> Unit = {}) {
-        glowFade?.cancel()
-        glowFade = ValueAnimator.ofFloat(glowT, to).apply {
-            duration = svc.dur(ms)
-            interpolator = curve
-            addUpdateListener {
-                glowT = it.animatedValue as Float
-                view.invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: Animator) {
-                    cancelled = true
-                }
-
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!cancelled) end()
-                }
-            })
-            start()
-        }
-    }
-
-    private fun stopGlow() {
-        breathe?.cancel()
-        breathe = null
-        glowT = 0f
-        setGlowPad(false)
-        view.invalidate()
-        if (glowStaged) {
-            glowStaged = false
-            svc.stage.checkIdle()
-        }
-    }
-
-    /** While this snip is held over another: a soft accent glow with rippling dots breathes around it. */
-    fun hintStack(on: Boolean) {
-        if (!attached || closing) return
-        if (on) {
-            glowStaged = svc.animOn() && toStage()
-            setGlowPad(true)
-            startBreathing()
-            fadeGlow(1f, 320, EASE)
-        } else {
-            fadeGlow(0f, 260, STANDARD) { stopGlow() }
-        }
-    }
-
-    /** Dropped onto a stack: the glow flares up for a moment, then fades away. */
-    fun shine() {
-        if (!attached) return
-        glowStaged = svc.animOn() && toStage()
-        setGlowPad(true)
-        startBreathing()
-        fadeGlow(1.8f, 140, EASE) {
-            fadeGlow(0f, 900, STANDARD) { stopGlow() }
-        }
-    }
-
-    // ---- stacks: role, alpha, order ----
-
-    /** Behind a see-through top the stack's other snips don't show at all. */
-    private fun shownAlpha() = when {
-        role == Role.HIDDEN -> 0f
-        role == Role.BEHIND && svc.stackTopAlpha(state.stack) < 0.99f -> 0f
-        else -> state.alpha
-    }
-
-    fun fadeToShownAlpha() {
-        if (!attached || hidden || closing) return
-        val a = shownAlpha()
-        if (a > 0f) view.visibility = View.VISIBLE
-        view.animate().cancel()
-        view.animate().alpha(a).setDuration(svc.dur(240)).setInterpolator(EASE)
-            .withEndAction { if (shownAlpha() == 0f && role == Role.HIDDEN) view.visibility = View.INVISIBLE }.start()
-    }
-
-    /** Changes its place in a stack: what it draws, whether it takes touches, whether it shows, its tilt. */
-    fun setRole(r: Role) {
-        if (role == r) return
-        role = r
-        if (r == Role.BEHIND || r == Role.HIDDEN) closeMenu()
-        applyTouchable()
-        if (attached && morphAnim == null) update() else refreshPad()
-        animateTilt(if (r == Role.BEHIND) state.tilt else 0f)
-        fadeToShownAlpha()
-        view.invalidate()
+    internal fun buzz(ok: Boolean) {
+        view.performHapticFeedback(if (ok) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT)
     }
 
     /** Re-adds the window so it is drawn above the others (stack order). */
@@ -1019,43 +1024,42 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         hideKnob()
         endReveal()
         cancelPress()
-        stopGlow()
+        roomOff()
         svc.removePin(this)
     }
 
-    /**
-     * Saved: the snip pours into the Save bubble at ([tx], [ty]) like the old Mac genie, its
-     * bottom first, narrowing into the bubble. [done] runs when it is gone.
-     */
-    fun genieInto(tx: Float, ty: Float, done: () -> Unit) {
+    /** Saved: goes into the Save bubble at [to] (see [SaveFx]). Returns how long that takes, in ms. */
+    internal fun saveInto(to: SnipDock.Spot): Long {
         val from = shownRect()
         leave()
-        view.genieFrom = from
-        view.genieTo.set(tx, ty)
-        view.genieT = 0f
-        genieOn = true
-        if (!attached || !svc.animOn() || !toStage(listOf(this))) {
-            genieOn = false
+        if (!attached || !svc.animOn() || !toStage()) {
+            buzz(true)
             detach()
-            done()
-            return
+            return 0L
         }
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 520
+        val f = SaveFx(svc, this, from, to.x, to.y, to.r, SaveFx.pick(Prefs.saveFx(svc)))
+        fx = f
+        var landed = false
+        ValueAnimator.ofFloat(0f, f.total).apply {
+            duration = f.total.toLong()
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
-                view.genieT = it.animatedValue as Float
-                view.invalidate()
+                f.ms = it.animatedValue as Float
+                if (!landed && f.ms >= f.landsAt) {
+                    landed = true
+                    buzz(true)
+                }
+                svc.stage.redraw()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    genieOn = false
+                    fx = null
                     detach()
-                    done()
                 }
             })
             start()
         }
+        return f.total.toLong()
     }
 
     /** Thrown away: a quick pop, then gone (the comic smoke is drawn by [TrashPoof]). */
@@ -1217,8 +1221,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     private var dock: SnipDock? = null
     private var dragging = false
 
-    /** Thrown aside by a flick, on its way to the back of its stack: the stack doesn't place it. */
-    var flying = false
     private var dockWaiting = false
     private var overTarget = false
     private val dockSnip = RectF()
@@ -1291,12 +1293,12 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
      */
     private fun drop(what: SnipDock.Drop, hx: Float, hy: Float, d: SnipDock?) {
         when (what) {
-            SnipDock.Drop.CLOSE -> svc.throwAway(svc.dropGroup(this), d)
+            SnipDock.Drop.CLOSE -> svc.throwAway(deck?.finishNow() ?: this, d)
             SnipDock.Drop.CLOSE_ALL -> {
                 d?.dismiss()
                 svc.closeAll(first = this)
             }
-            SnipDock.Drop.SAVE -> svc.saveAll(svc.dropGroup(this), d, hx, hy)
+            SnipDock.Drop.SAVE -> svc.saveAll(deck?.finishNow() ?: this, d, hx, hy)
             SnipDock.Drop.QR -> {
                 d?.dismiss()
                 glideTo(hx, hy)
@@ -1317,8 +1319,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         }
         view.animate().cancel()
         view.animate().alpha(state.alpha).setDuration(svc.dur(220)).setInterpolator(EASE).start()
-        // Behind a see-through top, the rest of its stack hides.
-        if (role == Role.TOP) svc.stackOf(state.stack).drop(1).forEach { it.fadeToShownAlpha() }
+        if (role == Role.TOP) fadeBehind()
         svc.saveStates()
     }
 
@@ -1326,6 +1327,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         state.locked = true
         applyTouchable()
         update()
+        deck?.away()
         showKnob()
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         svc.saveStates()
@@ -1335,6 +1337,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         state.locked = false
         applyTouchable()
         update()
+        deck?.settled()
         hideKnob()
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         svc.saveStates()
@@ -1391,7 +1394,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     }
 
     /** Saves a copy to Pictures/Snipper. */
-    fun save(flash: Boolean = true, after: (Boolean) -> Unit = {}) {
+    fun save(show: Boolean = true, after: (Boolean) -> Unit = {}) {
         val id = state.id
         svc.io.execute {
             val ok = try {
@@ -1420,16 +1423,16 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                 false
             }
             svc.main.post {
-                if (ok) done(flash) else fail()
+                if (show) if (ok) done() else fail()
                 after(ok)
             }
         }
     }
 
-    private fun done(flash: Boolean = true) {
+    private fun done() {
         if (!attached) return
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-        if (flash) view.flash()
+        view.flash()
     }
 
     private fun fail() {
@@ -1499,11 +1502,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
             color = Color.BLACK
             setShadowLayer(svc.dp(3f), 0f, svc.dp(1.5f), 0x59000000)
         }
-        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-        private val glowEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = svc.dp(1.5f)
-        }
         private val loc = IntArray(2)
         /** The thin edge of a snip behind a stack's top: drawn exactly on the picture's edge. */
         private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1521,17 +1519,8 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
 
         override fun invalidate() {
             super.invalidate()
-            if (stageSt != null && stageSt != StageSt.OFF || genieOn) svc.stage.redraw()
+            if (stageSt != null && stageSt != StageSt.OFF || fx != null) svc.stage.redraw()
         }
-
-        /** The genie into the Save bubble: from where, to where, how far (0..1). */
-        var genieFrom: RectF? = null
-        val genieTo = android.graphics.PointF()
-        var genieT = 0f
-        private val meshCols = 8
-        private val meshRows = 24
-        private val mesh = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
-        private val meshPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
         /** The window's top-left on screen (the view's own press scale taken out). */
         private fun windowOrigin(out: FloatArray) {
@@ -1545,122 +1534,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         fun placedAt(x: Int, y: Int): Boolean {
             windowOrigin(origin)
             return kotlin.math.abs(origin[0] - x) < 1f && kotlin.math.abs(origin[1] - y) < 1f
-        }
-
-        private fun smooth(x: Float): Float {
-            val k = x.coerceIn(0f, 1f)
-            return k * k * (3f - 2f * k)
-        }
-
-        /**
-         * Saved, on the stage (screen coordinates): sucked into the Save bubble like a vacuum
-         * cleaner. The whole snip slides towards the nozzle, faster and faster, keeping its height;
-         * each part narrows and swings in only as it nears the nozzle, then vanishes into it.
-         */
-        fun drawGenie(c: Canvas) {
-            val from = genieFrom ?: return
-            val t = genieT
-            val tx = genieTo.x
-            val ty = genieTo.y
-            val w = from.width()
-            val h = from.height()
-            val far = max(kotlin.math.abs(ty - from.top), kotlin.math.abs(ty - from.bottom))
-            // Pulled ever faster, like suction.
-            val travel = (far + svc.dp(10f)) * (t * t * (0.35f + 0.65f * t))
-            val funnel = max(svc.dp(110f), h * 0.45f)
-            val cx0 = from.centerX()
-            val tip = svc.dp(1.5f)
-            var i = 0
-            for (row in 0..meshRows) {
-                val y0 = from.top + h * row / meshRows
-                val side = if (y0 < ty) -1f else 1f
-                val d = kotlin.math.abs(y0 - ty) - travel
-                val y: Float
-                val k: Float
-                val pull: Float
-                if (d <= 0f) {
-                    y = ty
-                    k = 0f
-                    pull = 1f
-                } else {
-                    y = ty + side * d
-                    k = smooth(d / funnel)
-                    pull = 1f - smooth(d / (funnel * 1.8f))
-                }
-                val cx = cx0 + (tx - cx0) * pull
-                val half = tip + (w / 2f - tip) * k
-                for (col in 0..meshCols) {
-                    val u = col.toFloat() / meshCols
-                    mesh[i++] = cx + (u - 0.5f) * 2f * half
-                    mesh[i++] = y
-                }
-            }
-            meshPaint.alpha = (255 * alpha * (1f - ((t - 0.86f) / 0.14f).coerceIn(0f, 1f))).roundToInt()
-            c.drawBitmapMesh(bmp, meshCols, meshRows, mesh, 0, null, 0, meshPaint)
-        }
-
-        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val dotColor by lazy {
-            val a = accent
-            val mix = { ch: Int -> ch + ((255 - ch) * 0.35f).roundToInt() }
-            Color.rgb(mix(Color.red(a)), mix(Color.green(a)), mix(Color.blue(a)))
-        }
-        private val ringRect = RectF()
-
-        /** Calls [f] at points [step] apart along a rounded rectangle's outline, starting [start] in. */
-        private inline fun alongRoundRect(b: RectF, rad: Float, step: Float, start: Float, f: (Float, Float, Float) -> Unit) {
-            val sw = b.width() - 2 * rad
-            val sh = b.height() - 2 * rad
-            val arc = (Math.PI / 2).toFloat() * rad
-            var s = start
-            var acc = 0f
-            for (seg in 0 until 8) {
-                val len = if (seg % 2 == 0) (if (seg % 4 == 0) sw else sh) else arc
-                while (s < acc + len) {
-                    val q = s - acc
-                    when (seg) {
-                        0 -> f(b.left + rad + q, b.top, s)
-                        2 -> f(b.right, b.top + rad + q, s)
-                        4 -> f(b.right - rad - q, b.bottom, s)
-                        6 -> f(b.left, b.bottom - rad - q, s)
-                        else -> {
-                            val a0 = when (seg) {
-                                1 -> -90f
-                                3 -> 0f
-                                5 -> 90f
-                                else -> 180f
-                            }
-                            val ccx = if (seg == 1 || seg == 3) b.right - rad else b.left + rad
-                            val ccy = if (seg == 1 || seg == 7) b.top + rad else b.bottom - rad
-                            val ang = Math.toRadians((a0 + 90f * q / max(arc, 0.001f)).toDouble())
-                            f(ccx + rad * kotlin.math.cos(ang).toFloat(), ccy + rad * kotlin.math.sin(ang).toFloat(), s)
-                        }
-                    }
-                    s += step
-                }
-                acc += len
-            }
-        }
-
-        /** The glow's halftone: rows of dots following the outline, fading outward, rippling slowly. */
-        private fun drawDots(c: Canvas, rc: RectF, r: Float, a: Float) {
-            val pitch = svc.dp(6.5f)
-            val rings = 7
-            val wl = svc.dp(30f)
-            dotPaint.color = dotColor
-            for (j in 0 until rings) {
-                val d = svc.dp(7f) + j * pitch * 0.88f
-                val fade = (1f - j.toFloat() / rings).let { it * it }
-                ringRect.set(rc)
-                ringRect.inset(-d, -d)
-                dotPaint.alpha = (255 * a * (0.35f + 0.65f * fade)).roundToInt()
-                val start = if (j % 2 == 0) 0f else pitch / 2f
-                alongRoundRect(ringRect, r + d, pitch, start) { x, y, s ->
-                    val wave = 0.5f + 0.5f * kotlin.math.sin(s / wl - waveT * 2.4f + j * 0.8f)
-                    val dr = pitch * 0.36f * (0.3f + 0.7f * fade) * (0.25f + 0.75f * wave)
-                    if (dr > 0.4f) c.drawCircle(x, y, dr, dotPaint)
-                }
-            }
         }
 
         private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -1683,14 +1556,24 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         private var homeY = 0f
         private var moved = false
         private var longPressed = false
-        /** The snip this one would stack onto if let go now. */
+        /** The snip this one would stack onto if let go now: it has been held over it for a moment. */
         private var stackTarget: Pin? = null
+        private var hover: Pin? = null
+        private val takeAim = Runnable {
+            val t = hover ?: return@Runnable
+            stackTarget = t
+            t.makeRoom(true)
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
 
         private fun setStackTarget(t: Pin?) {
-            if (t === stackTarget) return
-            if ((t != null) != (stackTarget != null)) hintStack(t != null)
-            if (t != null) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            stackTarget = t
+            if (t === hover) return
+            removeCallbacks(takeAim)
+            stackTarget?.makeRoom(false)
+            stackTarget = null
+            hover = t
+            // Just passing over another snip does nothing.
+            if (t != null) postDelayed(takeAim, HOVER_MS)
         }
         private var pinching = false
         private var pinchD0 = 1f
@@ -1731,44 +1614,35 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         override fun onDraw(c: Canvas) {
             if (onStage) return
             val p = lpPad.toFloat()
-            paintRect.set(p, p, width - p, height - p)
+            paintRect.set(p, p + lpPeek, width - p, height - p)
             paint(c, paintRect)
         }
         private val paintRect = RectF()
 
-        /** Draws the snip with its picture in [at] (shadow, glow, tilt and edge around it). */
+        /** Draws the snip with its picture in [at], and its stack's others behind it. */
         fun paint(c: Canvas, at: RectF) {
+            val d = deck
+            if (d != null && role == Role.TOP && !d.active && (!closing || d.leaving)) d.paintBehind(c, at, behindA)
+            paintCard(c, at, 1f, roomDim, 0f)
+            if (flashT > 0f) {
+                flashPaint.alpha = (flashT * 255).roundToInt()
+                c.drawRoundRect(at, radius, radius, flashPaint)
+            }
+        }
+
+        private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+
+        /** The picture in [at] with its shadow (0 to 1), darkened by [dim], and a thin light edge (0 to 1). */
+        fun paintCard(c: Canvas, at: RectF, shadow: Float, dim: Float, line: Float) {
             rect.set(at)
             val w = rect.width()
             val h = rect.height()
             if (w <= 0f || h <= 0f) return
             // One fixed corner radius for every snip (only capped for very thin ones).
             val r = min(radius, min(w, h) / 2f)
-            val tilted = tiltNow != 0f
-            if (tilted) {
-                c.save()
-                c.rotate(tiltNow, rect.centerX(), rect.centerY())
-            }
-            if (glowT > 0f) {
-                // The accent glow and its dots, outside the picture only.
-                clip.reset()
-                clip.addRoundRect(rect, r, r, Path.Direction.CW)
-                c.save()
-                c.clipOutPath(clip)
-                val flare = max(0f, glowT - 1f)
-                val g = min(1f, glowT) * breath
-                val a = min(1f, g + flare * 0.6f)
-                val ai = (a * 210).roundToInt()
-                glowPaint.setShadowLayer(svc.dp(20f) + svc.dp(14f) * flare + svc.dp(5f) * breath, 0f, 0f,
-                    (ai shl 24) or (accent and 0xFFFFFF))
-                c.drawRoundRect(rect, r, r, glowPaint)
-                drawDots(c, rect, r, min(1f, glowT) * (0.55f + 0.45f * breath))
-                c.restore()
-                glowEdge.color = ((min(255f, a * 230f).roundToInt()) shl 24) or (accent and 0xFFFFFF)
-                c.drawRoundRect(rect, r, r, glowEdge)
-            }
-            // The shadow only when the setting is on, and never on a snip behind a stack's top.
-            if (shadowOn && pad > 0 && role != Role.BEHIND) {
+            if (shadowOn && shadow > 0.01f) {
+                ambientShadow.setShadowLayer(svc.dp(15f), 0f, svc.dp(5f), (0x80 * shadow).roundToInt() shl 24)
+                keyShadow.setShadowLayer(svc.dp(3f), 0f, svc.dp(1.5f), (0x59 * shadow).roundToInt() shl 24)
                 clip.reset()
                 clip.addRoundRect(rect, r, r, Path.Direction.CW)
                 c.save()
@@ -1781,20 +1655,31 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
             shaderMatrix.postTranslate(rect.left, rect.top)
             bitmapShader.setLocalMatrix(shaderMatrix)
             c.drawRoundRect(rect, r, r, imgPaint)
-            if (flashT > 0f) {
-                flashPaint.alpha = (flashT * 255).roundToInt()
-                c.drawRoundRect(rect, r, r, flashPaint)
+            if (dim > 0.004f) {
+                dimPaint.alpha = (dim * 255).roundToInt()
+                c.drawRoundRect(rect, r, r, dimPaint)
             }
-            if (role == Role.BEHIND) {
+            if (line > 0.01f) {
                 val half = edge.strokeWidth / 2
+                edge.alpha = (0x8C * line).roundToInt()
                 rect.inset(half, half)
                 c.drawRoundRect(rect, max(0f, r - half), max(0f, r - half), edge)
             }
-            if (tilted) c.restore()
+        }
+
+        fun picture(c: Canvas, at: RectF, corner: Float, a: Float) {
+            val k = max(at.width() / bmp.width, at.height() / bmp.height)
+            shaderMatrix.setScale(k, k)
+            shaderMatrix.postTranslate(at.centerX() - bmp.width * k / 2f, at.centerY() - bmp.height * k / 2f)
+            bitmapShader.setLocalMatrix(shaderMatrix)
+            imgPaint.alpha = (a.coerceIn(0f, 1f) * 255).roundToInt()
+            val r = min(corner, min(at.width(), at.height()) / 2f)
+            c.drawRoundRect(at, r, r, imgPaint)
+            imgPaint.alpha = 255
         }
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (closing) return true
+            if (closing || deck?.busySpreading == true) return true
             // Velocity in screen coordinates (the window moves under the finger).
             val raw = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -1807,6 +1692,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                 MotionEvent.ACTION_DOWN -> {
                     svc.stage.warm()
                     stopMotion()
+                    restless = true
                     downRawX = e.rawX
                     downRawY = e.rawY
                     startX = posX
@@ -1816,14 +1702,18 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                     moved = false
                     longPressed = false
                     pinching = false
-                    postDelayed(longPress, longPressMs)
-                    postDelayed(preSnap, max(0L, longPressMs - 180L))
+                    // While its stack still moves, another snip may be in front: only taps and drags.
+                    if (deck?.active != true) {
+                        postDelayed(longPress, longPressMs)
+                        postDelayed(preSnap, max(0L, longPressMs - 180L))
+                    }
                     // The hold animation starts only once it is clearly a hold, never on a quick tap.
                     holding = true
                     postDelayed(holdLook, HOLD_LOOK_MS)
                 }
 
-                MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !longPressed) {
+                MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !longPressed && deck?.active != true) {
+                    deck?.away()
                     stopHold()
                     closeMenu()
                     endDrag()
@@ -1857,6 +1747,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                         val dy = e.rawY - downRawY
                         if (!moved && hypot(dx, dy) > slop) {
                             moved = true
+                            deck?.away()
                             startDrag()   // before stopHold, which drops the prefetched snapshot
                             stopHold()
                             closeMenu()
@@ -1892,18 +1783,25 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                     val d = dock
                     val dropped = d?.chosen()
                     if (dropped != null) dock = null   // the bubbles stay until the drop's animation ends
-                    val onto = stackTarget
+                    val onto = stackTarget?.takeIf { dropped == null && it.isShown() }
+                    if (onto != null) {
+                        // It keeps standing back: from there it joins the stack.
+                        stackTarget = null
+                        hover = null
+                    }
                     setStackTarget(null)
                     endDrag()
+                    if (!moved || onto != null) restless = false
                     if (dropped != null) {
                         drop(dropped, homeX, homeY, d)
                     } else if (onto != null) {
+                        performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         svc.stack(this@Pin, onto)
-                        shine()
-                    } else if (!moved && !longPressed && role == Role.TOP) {
+                    } else if (!moved && !longPressed && deck != null) {
                         // A tap on a stack brings the next snip up, at once.
                         lastTap = 0
-                        svc.cycleNext(this@Pin)
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        deck?.next()
                     } else if (!moved && !longPressed) {
                         val now = SystemClock.uptimeMillis()
                         if (now - lastTap < doubleTapMs) {
@@ -1920,6 +1818,8 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                         // Moving a stack never turns into a swipe at the end.
                         if (hypot(vx, vy) > minFling) fling(vx, vy) else settle()
                     }
+                    // The menu opened: a stack caught while it glided is at rest here.
+                    if (!moved && longPressed) saveSpot()
                     tracker?.recycle()
                     tracker = null
                 }
@@ -2013,10 +1913,14 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
                 closeMenu()
                 lock()
             }
-            state.stack?.let { id ->
+            if (svc.others(this@Pin).isNotEmpty()) add(R.drawable.ic_stack) {
+                closeMenu()
+                svc.stackAll(this@Pin)
+            }
+            deck?.let { d ->
                 add(R.drawable.ic_unstack) {
                     closeMenu()
-                    svc.unstack(id)
+                    d.unstack()
                 }
             }
         }
@@ -2178,5 +2082,6 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     private companion object {
         const val KNOB_ALPHA = 0.9f
         const val HOLD_LOOK_MS = 140L
+        const val HOVER_MS = 130L
     }
 }

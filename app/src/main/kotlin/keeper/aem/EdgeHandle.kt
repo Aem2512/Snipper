@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 
 /**
  * Optional thin tab on the left or right screen edge (Settings > Edge Handle). Tap it to snip;
- * drag it up or down to move it.
+ * hold it for the recent snips; drag it up or down to move it.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class EdgeHandle(private val svc: KeeperService) {
@@ -93,6 +93,12 @@ class EdgeHandle(private val svc: KeeperService) {
         private var downRaw = 0f
         private var startY = 0
         private var dragging = false
+        private var held = false
+        private val hold = Runnable {
+            held = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            svc.recentSnips(fromShade = false)
+        }
 
         override fun onDraw(c: Canvas) {
             val pw = svc.dp(4.5f)
@@ -109,12 +115,17 @@ class EdgeHandle(private val svc: KeeperService) {
                     downRaw = e.rawY
                     startY = lp.y
                     dragging = false
+                    held = false
+                    postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
                     animate().scaleX(1.15f).scaleY(1.04f).setDuration(svc.dur(160)).setInterpolator(EASE).start()
                 }
 
                 MotionEvent.ACTION_MOVE -> {
                     val dy = e.rawY - downRaw
-                    if (!dragging && abs(dy) > slop) dragging = true
+                    if (!dragging && !held && abs(dy) > slop) {
+                        dragging = true
+                        removeCallbacks(hold)
+                    }
                     if (dragging) {
                         val s = svc.screenSize()
                         lp.y = (startY + dy).roundToInt().coerceIn(0, maxOf(0, s.y - h))
@@ -127,6 +138,8 @@ class EdgeHandle(private val svc: KeeperService) {
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     animate().scaleX(1f).scaleY(1f).setDuration(svc.dur(260)).setInterpolator(EASE).start()
+                    removeCallbacks(hold)
+                    if (held) return true
                     if (dragging) {
                         Prefs.edgeY(svc, (lp.y + h / 2f) / svc.screenSize().y)
                     } else if (e.actionMasked == MotionEvent.ACTION_UP) {
