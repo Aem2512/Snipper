@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -88,7 +89,15 @@ internal class HistoryTray(
         override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, r)
     }
 
+    private var toldAt = -20_001L
+
     private fun stayOpen() {
+        // Looking through the snips keeps the live activity going (no need to say so at every touch).
+        val now = SystemClock.uptimeMillis()
+        if (now - toldAt > 20_000L) {
+            toldAt = now
+            svc.io.execute { LiveHistory.touch(svc) }
+        }
         svc.main.removeCallbacks(idle)
         svc.main.postDelayed(idle, if (picked.isEmpty()) IDLE_MS else 3 * IDLE_MS)
     }
@@ -417,7 +426,7 @@ internal class HistoryTray(
         }
         v.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         svc.pinFromHistory(p.file)
-        svc.io.execute { LiveHistory.show(svc) }   // in use: its hour starts again
+        svc.io.execute { LiveHistory.show(svc) }   // in use: its time starts again
         dismiss()
     }
 

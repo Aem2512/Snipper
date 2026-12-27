@@ -1564,7 +1564,7 @@ private fun LivePage(back: () -> Unit, tick: Int, edge: () -> Unit) {
                             if (it && !notify) allow()
                         },
                         title = "Live Activity",
-                        summary = if (saves) "Your recent snips stay in the status bar for an hour. Tap to swipe through them; hold one there to pick several and stack them."
+                        summary = if (saves) "Your recent snips stay in the status bar until you leave them alone for 2 minutes. Tap to swipe through them; hold one there to pick several and stack them."
                         else "Turn on Save History first (Settings, History).",
                         startAction = tile(COUIIcons.Notes, 0xFF30B0C7),
                         cardListPosition = cardListPositionOf(0, 1),

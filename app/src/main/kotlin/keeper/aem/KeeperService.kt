@@ -391,7 +391,7 @@ class KeeperService : AccessibilityService() {
             val saved = store.writeImage(state.id, bmp)
             if (saved && history) {
                 History.add(this, store.file(state.id))
-                if (Prefs.on(this, Prefs.LIVE_AUTO)) LiveHistory.show(this)
+                if (Prefs.on(this, Prefs.LIVE_AUTO)) LiveHistory.show(this) else LiveHistory.touch(this)
             }
             val text = if (readQr) Qr.read(bmp) else null
             main.post {

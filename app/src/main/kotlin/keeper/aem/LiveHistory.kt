@@ -30,8 +30,12 @@ object LiveHistory {
     private const val TAG = "liveHistory"
     private const val ID = 8
 
-    /** Goes away by itself this long after the last snip taken or picked. */
-    private const val LASTS_MS = 60 * 60_000L
+    /** Goes away by itself this long after the last new snip or the last touch in its tray. */
+    private const val LASTS_MS = 2 * 60_000L
+
+    /** Shown, and not closed since. */
+    @Volatile
+    private var on = false
 
     private fun nm(c: Context) = c.getSystemService(NotificationManager::class.java)
 
@@ -87,11 +91,18 @@ object LiveHistory {
                 .addAction(action(c, "Close History", CLOSE, unlock = false))
             History.cover(files[0], 256, 256)?.let { b.setLargeIcon(square(it, 256)) }
             nm(c).notify(TAG, ID, b.build())
+            on = true
         } catch (_: Exception) {
         }
     }
 
+    /** In use: its two minutes start again. Does nothing once it was closed. Background thread. */
+    fun touch(c: Context) {
+        if (on) show(c)
+    }
+
     fun cancel(c: Context) {
+        on = false
         try {
             nm(c).cancel(TAG, ID)
         } catch (_: Exception) {

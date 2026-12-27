@@ -7,6 +7,8 @@
 
 
 
+## 0.5.1-beta.5
+- The live activity goes away after 2 minutes without a new snip or a touch in its tray (it was an hour).
 ## 0.5.1-beta.4
 - Animation speeds, in Settings, Save and Delete Animations: Moving and Folding (Paper Fold) for saving, and Falling Into the Bin for deleting. Each from half to double speed.
 - Fixed: a see-through snip turned solid at once when it was saved or thrown away. It now eases.
