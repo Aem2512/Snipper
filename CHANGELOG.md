@@ -7,6 +7,10 @@
 
 
 
+## 0.5.1-beta.3
+- Trash: the snip hops up a little, then falls into the bin, faster and faster, like a ball into a basket. A stack's snips follow one another. The bin takes the knock, its lid falls shut, and the comic smoke now puffs up around the bin.
+- Paper Fold: the snip already falls while it folds the second time. Each fold has its shadows: the turning side darkens, its shadow runs over the side it lands on, and the back lets the picture shine through a little.
+- Fixed: a snip dropped on a bubble grew a little at the first moment.
 ## 0.5.1-beta.2
 - Fixed: resizing, stacking and tap animations ran only a quarter of the way and then jumped to the end. They now play in full. This was the cause of the "too fast" and janky moves since 0.5.0-beta.4.
 - Stacks, made new. A stack is one thing now: the snips stand in a line going away from you.

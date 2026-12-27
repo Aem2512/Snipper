@@ -325,21 +325,16 @@ internal class SnipDock(private val svc: KeeperService, hasQr: Boolean) {
         return PointF(t.left + size / 2f, top + restTop + size / 2f + t.root.translationY)
     }
 
-    /** The snips are in the bin: its lid drops shut. */
-    fun closeLid() {
-        targets.firstOrNull { it.drop == Drop.CLOSE }?.openLid(false)
-    }
-
     /** A button's middle and radius on screen. */
     class Spot(val x: Float, val y: Float, val r: Float)
 
     /**
-     * The Save button leaves its place to the one [SaveFx] draws there, which looks the same and
-     * then takes the snip in. Null when it isn't on screen.
+     * [d]'s button leaves its place to the one the drop's animation draws there (a [PinFx]), which
+     * looks the same and then takes the snip in. Null when it isn't on screen.
      */
-    fun giveSave(): Spot? {
-        val t = targets.firstOrNull { it.drop == Drop.SAVE } ?: return null
-        val c = centerOf(Drop.SAVE) ?: return null
+    fun give(d: Drop): Spot? {
+        val t = targets.firstOrNull { it.drop == d } ?: return null
+        val c = centerOf(d) ?: return null
         t.cancel()
         t.root.animate().cancel()
         t.root.animate().alpha(0f).setStartDelay(40).setDuration(svc.dur(70)).start()

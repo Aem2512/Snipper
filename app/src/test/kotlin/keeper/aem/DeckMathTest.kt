@@ -61,6 +61,24 @@ class DeckMathTest {
         }
     }
 
+    @Test fun throwRisesALittleThenFallsFasterAndFaster() {
+        for (y0 in listOf(1200f, 1900f, 2100f)) {
+            val w = Throw(y0, 2000f, 190f, 66f)
+            assertEquals(y0, w.y(0f), 0.5f)
+            assertEquals(2000f, w.y(1f), 0.5f)
+            assertEquals(w.top, w.y(w.peak), 0.5f)
+            assertTrue(w.top <= y0 - 66f && w.top <= 2000f - 190f - 66f)
+            var fell = 0f
+            var t = w.peak
+            while (t + 0.02f <= 1f) {
+                val step = w.y(t + 0.02f) - w.y(t)
+                assertTrue(step > fell)
+                fell = step
+                t += 0.02f
+            }
+        }
+    }
+
     @Test fun wavesStartAndArrive() {
         for (n in 1..20) for (i in 0 until n) {
             assertEquals(0f, DeckMath.wave(0f, i, n), 0f)

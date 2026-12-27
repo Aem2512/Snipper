@@ -3,9 +3,11 @@ package keeper.aem
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -24,20 +26,21 @@ import kotlin.math.sin
 internal class SaveFx(
     private val svc: KeeperService, private val pin: Pin, private val from: RectF,
     private val bx: Float, private val by: Float, private val br: Float, private val style: Int,
-) {
-    var ms = 0f
+) : PinFx {
+    override var ms = 0f
     private val u = svc.dp(1f)
     private val fly = when (style) {
         HUG -> 760f
         POCKET -> 780f
         DROP -> 680f
         ROLL -> 640f
-        FOLD -> 860f
+        FOLD -> 900f
         else -> 900f
     }
     /** When it is in, and when all is over. */
-    val landsAt = LIFT + fly
-    val total = landsAt + CHECK
+    private val landsAt = LIFT + fly
+    override val beats = listOf(landsAt)
+    override val total = landsAt + CHECK
 
     private val k0 = min(1f, min(150f * u / from.width(), 120f * u / from.height()))
     private val w0 = from.width() * k0
@@ -65,7 +68,7 @@ internal class SaveFx(
     private fun out(t: Float) = 1f - (1f - t.coerceIn(0f, 1f)).pow(3)
     private fun into(t: Float) = t.coerceIn(0f, 1f).pow(2.2f)
 
-    fun draw(c: Canvas) {
+    override fun draw(c: Canvas) {
         val end = seg(ms, total - 170f, total)
         if (end > 0f) c.saveLayerAlpha(bx - 80f * u, by - 80f * u, bx + 80f * u, by + 80f * u, ((1f - end) * 255).roundToInt())
         if (ms < LIFT) {
@@ -220,53 +223,100 @@ internal class SaveFx(
         if (seen > 0f) pic(c, bx, by, 2 * br * s, 2 * br * s, br * s, seen)
     }
 
-    // ---- 5: folded in half twice like paper, then dropped in ----
+    // ---- 5: folded in half twice like paper; the second fold happens on the way down ----
+
+    private val under = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9A9A9A.toInt() }
+
+    /** Darkness from [a0] at (x0, y0) to [a1] at (x1, y1), over the current clip's part of the sheet. */
+    private fun dark(x0: Float, y0: Float, x1: Float, y1: Float, a0: Float, a1: Float) {
+        paper.shader = LinearGradient(x0, y0, x1, y1, (a0 * 255).roundToInt() shl 24, (a1 * 255).roundToInt() shl 24, Shader.TileMode.CLAMP)
+    }
 
     private fun fold(c: Canvas, t: Float, k: Float) {
         bubble(c, if (t >= 1f) seg(k, 0f, 0.26f) else 0f, if (t >= 1f) pop(k) else 1f)
         if (t >= 1f) return
-        val a = io(seg(t, 0f, 0.32f))
-        val b = io(seg(t, 0.28f, 0.6f))
-        val d = into(seg(t, 0.56f, 1f))
+        val a = io(seg(t, 0f, 0.36f))
+        val b = io(seg(t, 0.36f, 0.78f))
+        val d = into(seg(t, 0.36f, 1f))
         val hw = w0 / 2f
         val hh = h0 / 2f
         val z = mix(1f, min(1f, 1.05f * br / max(hw, hh)), d)
+        val f = cos(a * PI.toFloat())
+        val g = cos(b * PI.toFloat())
         c.save()
         c.translate(sx, mix(sy, by, d))
         c.rotate(24f * d)
         c.scale(z, z)
         c.translate(hw / 2f * a, hh / 2f * b)
-        val f = cos(a * PI.toFloat())
-        val g = cos(b * PI.toFloat())
+        // The whole sheet's shadow on the screen, a little deeper with every fold.
+        val right = max(0f, f) * hw
+        val low = max(0f, g) * hh
+        under.setShadowLayer((13f + 7f * max(a, b)) * u, 0f, (5f + 4f * b) * u, 0x6B000000)
+        c.drawRoundRect(-hw, -hh, right, low, rad, rad, under)
         half(c, true, f, hw, hh)
+        if (b > 0f) {
+            // The lower half's shadow runs up over the upper one as it comes over.
+            dark(0f, 0f, 0f, -hh * (0.3f + 0.35f * (1f - g)), 0.5f * turn(g) + 0.12f, 0f)
+            c.drawRoundRect(-hw, -hh, right, 0f, rad, rad, paper)
+        }
         c.save()
         c.scale(1f, if (abs(g) < 0.03f) 0.03f else g)
-        if (g > 0f) half(c, false, f, hw, hh)
-        else {
-            paper.color = 0xFFC9CCD2.toInt()
-            c.drawRoundRect(-hw, 0f, 0f, hh, rad, rad, paper)
+        if (g > 0f) {
+            half(c, false, f, hw, hh)
+            // Darker the more it turns away.
+            dark(0f, 0f, 0f, hh, 0.5f * (1f - g), 0.22f * (1f - g))
+            c.save()
+            c.clipRect(-hw, 0f, right, hh)
+            c.drawRoundRect(-hw, -hh, right, hh, rad, rad, paper)
+            c.restore()
+        } else {
+            back(c, 0f, 0f, 0f, hh, g) { c.drawRoundRect(-hw, 0f, 0f, hh, rad, rad, paper) }
         }
         c.restore()
+        paper.shader = null
         c.restore()
     }
 
-    /** The upper or lower half of the sheet, with its right side turned over by [f] (1 flat, -1 over). */
+    /** How far a flap stands up: 0 lying flat either way, 1 upright. */
+    private fun turn(f: Float) = kotlin.math.sqrt(max(0f, 1f - f * f))
+
+    /** The paper's grey back, darkest at the crease, and darker while it stands up ([f] 0 upright, -1 flat). */
+    private fun back(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, f: Float, shape: () -> Unit) {
+        paper.shader = LinearGradient(x0, y0, x1, y1, 0xFFB4B9C3.toInt(), 0xFFECEEF1.toInt(), Shader.TileMode.CLAMP)
+        shape()
+        dark(x0, y0, x1, y1, 0.3f * (1f + f), 0.3f * (1f + f))
+        shape()
+    }
+
+    /**
+     * The upper or lower half of the sheet, with its right side turned over by [f] (1 flat, -1
+     * over): that side darkens as it turns, and its shadow runs over the left side before it lies
+     * on it. Its back lets the picture shine through a little.
+     */
     private fun half(c: Canvas, upper: Boolean, f: Float, hw: Float, hh: Float) {
         val t = if (upper) -hh else 0f
         val b = if (upper) 0f else hh
         c.save()
         c.clipRect(-hw, t, 0f, b)
         pic(c, 0f, 0f, 2 * hw, 2 * hh, rad)
+        if (f < 1f) {
+            dark(0f, 0f, -hw * (0.3f + 0.35f * (1f - f)), 0f, 0.5f * turn(f) + 0.12f, 0f)
+            c.drawRoundRect(-hw, -hh, hw, hh, rad, rad, paper)
+        }
         c.restore()
         c.save()
         c.scale(if (abs(f) < 0.03f) 0.03f else f, 1f)
         c.clipRect(0f, t, hw, b)
-        if (f > 0f) pic(c, 0f, 0f, 2 * hw, 2 * hh, rad)
-        else {
-            paper.color = 0xFFE4E6EA.toInt()
+        if (f > 0f) {
+            pic(c, 0f, 0f, 2 * hw, 2 * hh, rad)
+            dark(0f, 0f, hw, 0f, 0.5f * (1f - f), 0.22f * (1f - f))
             c.drawRoundRect(-hw, -hh, hw, hh, rad, rad, paper)
+        } else {
+            back(c, 0f, 0f, hw, 0f, f) { c.drawRoundRect(-hw, -hh, hw, hh, rad, rad, paper) }
+            pic(c, 0f, 0f, 2 * hw, 2 * hh, rad, 0.13f)
         }
         c.restore()
+        paper.shader = null
     }
 
     // ---- 6: it falls apart into dots that stream in ----

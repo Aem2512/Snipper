@@ -6,6 +6,7 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /*
  * Making stacks and what happens to them as a whole. A stack itself is a [Deck].
@@ -103,19 +104,29 @@ internal fun KeeperService.pinStack(files: List<File>, from: List<RectF>) {
 // ---- drops on the bubbles ----
 
 /**
- * Trash: the snips pop and a puff of comic smoke takes their place, sized to them; the bin's lid
- * drops shut and the bubbles go once the smoke has cleared.
+ * Trash: the snip hops up and falls into the bin (a stack's snips one after another, see [TossFx]);
+ * when the last one is in, the lid drops shut and a puff of comic smoke comes up round the bin, more
+ * of it for bigger snips. The bubbles go once it has cleared.
  */
 internal fun KeeperService.throwAway(lead: Pin, dock: SnipDock?) {
     val group = dropGroup(lead)
-    val shown = group.filter { it.isShown() }.map { it.shownRect() }
+    val r = lead.seenRect()
+    val first = Deck.Spot(r, lead.state.alpha)
+    val cards = (lead.deck?.spots(first) ?: listOf(lead to first)).filter { it.second.alpha > 0f }
+    val to = if (animOn()) dock?.give(SnipDock.Drop.CLOSE) else null
     lead.deck?.letGo()
-    group.forEach { it.vanish() }
-    TrashPoof.sound(this)
-    val ms = if (animOn() && shown.isNotEmpty()) TrashPoof(this).play(shown) else 0L
-    if (dock != null) {
-        main.postDelayed({ dock.closeLid() }, 140L)
-        dock.dismissAfter(max(ms, 420L))
+    group.drop(1).forEach { it.vanish() }
+    if (to == null) {
+        lead.vanish()
+        TrashPoof.sound(this)
+        dock?.dismiss()
+    } else {
+        val size = (sqrt(r.width() * r.height()) * 0.42f).coerceIn(dp(56f), dp(120f)) / 2f
+        val ms = lead.play(TossFx(this, cards, to.x, to.y, to.r)) {
+            TrashPoof.sound(this)
+            TrashPoof(this).play(listOf(RectF(to.x - size, to.y - size, to.x + size, to.y + size)))
+        }
+        dock?.dismissAfter(max(0L, ms - 170L))
     }
     saveStates()
 }
@@ -138,7 +149,7 @@ internal fun KeeperService.saveAll(lead: Pin, dock: SnipDock?, hx: Float, hy: Fl
                 lead.returnTo(hx, hy)
                 return@save
             }
-            val to = dock?.giveSave()
+            val to = dock?.give(SnipDock.Drop.SAVE)
             lead.deck?.letGo()
             group.drop(1).forEach { it.vanish() }
             if (to == null) {

@@ -556,8 +556,8 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     private var morphRect: RectF? = null
     private var blurX = 0f
     private var blurY = 0f
-    /** Going into the Save bubble. */
-    private var fx: SaveFx? = null
+    /** On its way into the Save or Trash bubble. */
+    private var fx: PinFx? = null
     /** The move waits until the stage shows it (so it never runs ahead while still in its window). */
     private var pendingStart = false
 
@@ -811,7 +811,8 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     }
 
     /** Draws it as one card of a stack. */
-    internal fun card(c: Canvas, r: RectF, shadow: Float, dim: Float, edge: Float) = view.paintCard(c, r, shadow, dim, edge)
+    internal fun card(c: Canvas, r: RectF, shadow: Float, dim: Float, edge: Float, corner: Float = radius) =
+        view.paintCard(c, r, shadow, dim, edge, corner)
 
     /** Draws just the picture, filling [r] (its middle, if the shape differs). */
     internal fun picture(c: Canvas, r: RectF, corner: Float, a: Float) = view.picture(c, r, corner, a)
@@ -966,14 +967,14 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         roomAt.value = 0f
     }
 
-    /** Where it is seen now, making room included. */
+    /** Where it is seen now, drawn back over a bubble or making room included. */
     internal fun seenRect(): RectF {
         val r = shownRect()
-        if (roomT == 0f) return r
-        val k = 1f - 0.075f * roomT
+        val k = view.scaleX
+        if (k == 1f && view.translationY == 0f) return r
         val px = lp.x + lp.width / 2f
         val py = lp.y + lp.height / 2f
-        val y = -svc.dp(12f) * roomT
+        val y = view.translationY
         return RectF(px + (r.left - px) * k, py + (r.top - py) * k + y, px + (r.right - px) * k, py + (r.bottom - py) * k + y)
     }
 
@@ -1029,25 +1030,29 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
     }
 
     /** Saved: goes into the Save bubble at [to] (see [SaveFx]). Returns how long that takes, in ms. */
-    internal fun saveInto(to: SnipDock.Spot): Long {
-        val from = shownRect()
+    internal fun saveInto(to: SnipDock.Spot): Long =
+        play(SaveFx(svc, this, seenRect(), to.x, to.y, to.r, SaveFx.pick(Prefs.saveFx(svc)))) {}
+
+    /** Leaves the screen with [f], which the stage draws; [landed] when the last of it is in. Returns its length, in ms. */
+    internal fun play(f: PinFx, landed: () -> Unit): Long {
         leave()
         if (!attached || !svc.animOn() || !toStage()) {
             buzz(true)
+            landed()
             detach()
             return 0L
         }
-        val f = SaveFx(svc, this, from, to.x, to.y, to.r, SaveFx.pick(Prefs.saveFx(svc)))
         fx = f
-        var landed = false
+        var beat = 0
         ValueAnimator.ofFloat(0f, f.total).apply {
             duration = f.total.toLong()
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 f.ms = it.animatedValue as Float
-                if (!landed && f.ms >= f.landsAt) {
-                    landed = true
+                while (beat < f.beats.size && f.ms >= f.beats[beat]) {
+                    beat++
                     buzz(true)
+                    if (beat == f.beats.size) landed()
                 }
                 svc.stage.redraw()
             }
@@ -1062,7 +1067,7 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         return f.total.toLong()
     }
 
-    /** Thrown away: a quick pop, then gone (the comic smoke is drawn by [TrashPoof]). */
+    /** A quick pop, then gone (without the throw into the bin, see [TossFx]). */
     fun vanish() {
         leave()
         if (!attached || !svc.animOn()) {
@@ -1633,13 +1638,13 @@ class Pin(private val svc: KeeperService, private val bmp: Bitmap, val state: Pi
         private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
 
         /** The picture in [at] with its shadow (0 to 1), darkened by [dim], and a thin light edge (0 to 1). */
-        fun paintCard(c: Canvas, at: RectF, shadow: Float, dim: Float, line: Float) {
+        fun paintCard(c: Canvas, at: RectF, shadow: Float, dim: Float, line: Float, corner: Float = radius) {
             rect.set(at)
             val w = rect.width()
             val h = rect.height()
             if (w <= 0f || h <= 0f) return
             // One fixed corner radius for every snip (only capped for very thin ones).
-            val r = min(radius, min(w, h) / 2f)
+            val r = min(corner, min(w, h) / 2f)
             if (shadowOn && shadow > 0.01f) {
                 ambientShadow.setShadowLayer(svc.dp(15f), 0f, svc.dp(5f), (0x80 * shadow).roundToInt() shl 24)
                 keyShadow.setShadowLayer(svc.dp(3f), 0f, svc.dp(1.5f), (0x59 * shadow).roundToInt() shl 24)
