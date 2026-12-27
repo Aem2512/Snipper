@@ -48,7 +48,9 @@ internal class TossFx(
     private val bx: Float, private val by: Float, private val br: Float,
 ) : PinFx {
     override var ms = 0f
-    override val beats = List(cards.size) { FLIGHT + it * GAP }
+    private val flight = 640f / Prefs.speed(svc, Prefs.SPEED_THROW)
+    private val gap = 85f / Prefs.speed(svc, Prefs.SPEED_THROW)
+    override val beats = List(cards.size) { flight + it * gap }
     private val last = beats.last()
     override val total = last + AFTER
 
@@ -83,7 +85,7 @@ internal class TossFx(
         }
         c.drawCircle(bx, by, br * (1f + 0.06f * knock), red)
         bin(c, lid, 0f)
-        val t = ways.indices.map { (ms - it * GAP) / FLIGHT }
+        val t = ways.indices.map { (ms - it * gap) / flight }
         // Going up they are in front of the bin, coming down they go into it. The first is in front.
         val falling = ways.indices.reversed().filter { t[it] > ways[it].path.peak }
         falling.forEach { fly(c, ways[it], t[it]) }
@@ -119,15 +121,16 @@ internal class TossFx(
         val x = b.cx + (bx - b.cx) * t
         val y = w.path.y(t)
         r.set(x - b.w * k / 2f, y - b.h * k / 2f, x + b.w * k / 2f, y + b.h * k / 2f)
-        c.save()
+        // A see-through snip turns solid on its way up.
+        val a = min(1f, w.from.alpha + (1f - w.from.alpha) * t / p)
+        val m = 30f * u
+        if (a < 0.99f) c.saveLayerAlpha(r.left - m, r.top - m, r.right + m, r.bottom + m, (a * 255).roundToInt()) else c.save()
         c.rotate((if (b.cx <= bx) 17f else -17f) * t, x, y)
         w.pin.card(c, r, w.from.shadow * (1f - t), w.from.dim * (1f - t), 0f, w.pin.corner * min(1f, k * 1.2f))
         c.restore()
     }
 
     companion object {
-        private const val FLIGHT = 640f
-        private const val GAP = 85f
         /** The smoke's time, then the bubble fades. */
         private const val AFTER = 1080f
     }

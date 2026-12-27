@@ -32,6 +32,12 @@ object Prefs {
     const val LIVE_AUTO = "liveAuto"
     /** How a snip goes into the Save bubble: 0 a different way each time, else one of [SaveFx]'s. */
     const val SAVE_FX = "saveFx"
+    /** Animation speeds in percent of normal: the fall into the bin, the way into the Save bubble, and Paper Fold's folding. */
+    const val SPEED_THROW = "speedThrow"
+    const val SPEED_MOVE = "speedMove"
+    const val SPEED_FOLD = "speedFold"
+    const val SPEED_MIN = 50
+    const val SPEED_MAX = 200
     const val QR = "qr"
     const val QR_OPEN = "qrOpen"
     const val QR_REMOVE = "qrRemove"
@@ -120,6 +126,10 @@ object Prefs {
 
     fun saveFx(c: Context) = sp(c).getInt(SAVE_FX, 0)
     fun saveFx(c: Context, v: Int) = sp(c).edit().putInt(SAVE_FX, v).apply()
+
+    fun percent(c: Context, key: String) = sp(c).getInt(key, 100).coerceIn(SPEED_MIN, SPEED_MAX)
+    fun percent(c: Context, key: String, v: Int) = sp(c).edit().putInt(key, v).apply()
+    fun speed(c: Context, key: String) = percent(c, key) / 100f
 
     /** Snap distance in dp; 0 is off. */
     fun snap(c: Context) = sp(c).getInt(SNAP, 12)

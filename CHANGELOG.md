@@ -7,6 +7,9 @@
 
 
 
+## 0.5.1-beta.4
+- Animation speeds, in Settings, Save and Delete Animations: Moving and Folding (Paper Fold) for saving, and Falling Into the Bin for deleting. Each from half to double speed.
+- Fixed: a see-through snip turned solid at once when it was saved or thrown away. It now eases.
 ## 0.5.1-beta.3
 - Trash: the snip hops up a little, then falls into the bin, faster and faster, like a ball into a basket. A stack's snips follow one another. The bin takes the knock, its lid falls shut, and the comic smoke now puffs up around the bin.
 - Paper Fold: the snip already falls while it folds the second time. Each fold has its shadows: the turning side darkens, its shadow runs over the side it lands on, and the back lets the picture shine through a little.

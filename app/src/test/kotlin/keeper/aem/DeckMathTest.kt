@@ -79,6 +79,16 @@ class DeckMathTest {
         }
     }
 
+    @Test fun paperIsFoldedBeforeItLandsAtAnySpeed() {
+        for (move in 5..20) for (fold in 5..20) {
+            val f = FoldTimes(move / 10f, fold / 10f)
+            assertTrue(f.start >= f.first)
+            assertTrue(f.first + f.second < f.lands)
+        }
+        // At normal speed the way down starts right with the second fold.
+        assertEquals(FoldTimes(1f, 1f).first, FoldTimes(1f, 1f).start, 0.01f)
+    }
+
     @Test fun wavesStartAndArrive() {
         for (n in 1..20) for (i in 0 until n) {
             assertEquals(0f, DeckMath.wave(0f, i, n), 0f)

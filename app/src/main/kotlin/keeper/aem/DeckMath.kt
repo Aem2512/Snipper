@@ -101,3 +101,16 @@ internal object DeckMath {
 
     fun near(a: Float, b: Float) = abs(a - b) < 0.001f
 }
+
+/**
+ * When things happen in Paper Fold, in ms, with its moving and its folding each at a speed of
+ * their own (1 is normal). The way down starts with the second fold; if folding is so slow that
+ * the sheet would land half folded, it starts later. No Android in here: tested in CI.
+ */
+internal class FoldTimes(move: Float, fold: Float) {
+    val first = 324f / fold
+    val second = 378f / fold
+    val fall = 576f / move
+    val start = first + max(0f, second - 0.66f * fall)
+    val lands = start + fall
+}

@@ -675,7 +675,7 @@ private fun MainPage(tick: Int, go: (Screen) -> Unit) {
                         onClick = { go(Screen.Buttons) },
                     )
                     ArrowPreference(
-                        title = "Save Animation",
+                        title = "Save and Delete Animations",
                         startAction = tile(COUIIcons.Download, 0xFF34C759),
                         statusText = remember(tick) { SAVE_FX.first { it.first == Prefs.saveFx(ctx) }.second },
                         cardListPosition = cardListPositionOf(1, n),
@@ -1653,12 +1653,50 @@ private val SAVE_FX = listOf(
     Triple(SaveFx.DOTS, "Dots", "The snip breaks into dots that stream in"),
 )
 
+/** An animation's speed, from half to double in steps of a tenth. */
+@Composable
+private fun SpeedSlider(title: String, key: String, icon: @Composable () -> Unit, pos: CardListPosition) {
+    val ctx = LocalContext.current
+    var v by remember(key) { mutableIntStateOf(Prefs.percent(ctx, key)) }
+    SliderPreference(
+        value = v.toFloat(),
+        onValueChange = {
+            val nv = (it / 10f).roundToInt() * 10
+            if (nv != v) {
+                tick(ctx)
+                v = nv
+                Prefs.percent(ctx, key, nv)
+            }
+        },
+        title = title,
+        startAction = icon,
+        valueText = "${v / 100}.${v % 100 / 10}×",
+        valueRange = Prefs.SPEED_MIN.toFloat()..Prefs.SPEED_MAX.toFloat(),
+        steps = (Prefs.SPEED_MAX - Prefs.SPEED_MIN) / 10 - 1,
+        cardListPosition = pos,
+    )
+}
+
 @Composable
 private fun SaveFxPage(back: () -> Unit) {
     val ctx = LocalContext.current
     var cur by remember { mutableIntStateOf(Prefs.saveFx(ctx)) }
-    Page(title = "Save Animation", onBack = back, immersive = true) {
+    Page(title = "Save and Delete Animations", onBack = back, immersive = true) {
         PageList {
+            item { SectionHeader("Speed When Saving") }
+            item {
+                GroupCard {
+                    SpeedSlider("Moving", Prefs.SPEED_MOVE, tile(COUIIcons.Download, 0xFF34C759), cardListPositionOf(0, 2))
+                    SpeedSlider("Folding (Paper Fold)", Prefs.SPEED_FOLD, tile(COUIIcons.Copy, 0xFF0A84FF), cardListPositionOf(1, 2))
+                }
+            }
+            item { SectionHeader("Speed When Deleting") }
+            item {
+                GroupCard {
+                    SpeedSlider("Falling Into the Bin", Prefs.SPEED_THROW, tile(COUIIcons.Delete, 0xFFFF3B30), cardListPositionOf(0, 1))
+                }
+            }
+            item { SectionHeader("Save Animation") }
             item {
                 GroupCard {
                     SAVE_FX.forEachIndexed { i, (key, name, sum) ->
@@ -1672,7 +1710,7 @@ private fun SaveFxPage(back: () -> Unit) {
                     }
                 }
             }
-            item { Note("Plays when you drop a snip on the Save bubble.") }
+            item { Note("1.0× is the normal speed. These play when you drop a snip on the Save or Trash bubble.") }
         }
     }
 }

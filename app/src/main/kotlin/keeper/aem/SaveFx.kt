@@ -29,16 +29,20 @@ internal class SaveFx(
 ) : PinFx {
     override var ms = 0f
     private val u = svc.dp(1f)
+    /** Moving and folding each have a speed of their own (Settings). */
+    private val move = Prefs.speed(svc, Prefs.SPEED_MOVE)
+    private val times = FoldTimes(move, Prefs.speed(svc, Prefs.SPEED_FOLD))
+    private val lift = LIFT / move
     private val fly = when (style) {
-        HUG -> 760f
-        POCKET -> 780f
-        DROP -> 680f
-        ROLL -> 640f
-        FOLD -> 900f
-        else -> 900f
+        HUG -> 760f / move
+        POCKET -> 780f / move
+        DROP -> 680f / move
+        ROLL -> 640f / move
+        FOLD -> times.lands
+        else -> 900f / move
     }
     /** When it is in, and when all is over. */
-    private val landsAt = LIFT + fly
+    private val landsAt = lift + fly
     override val beats = listOf(landsAt)
     override val total = landsAt + CHECK
 
@@ -71,19 +75,19 @@ internal class SaveFx(
     override fun draw(c: Canvas) {
         val end = seg(ms, total - 170f, total)
         if (end > 0f) c.saveLayerAlpha(bx - 80f * u, by - 80f * u, bx + 80f * u, by + 80f * u, ((1f - end) * 255).roundToInt())
-        if (ms < LIFT) {
+        if (ms < lift) {
             bubble(c, 0f, 1f)
-            val e = out(ms / LIFT)
+            val e = out(ms / lift)
             val w = mix(from.width(), w0, e)
             val h = mix(from.height(), h0, e)
             val x = mix(from.centerX(), sx, e)
             val y = mix(from.centerY(), sy, e)
             box.set(x - w / 2f, y - h / 2f, x + w / 2f, y + h / 2f)
             // A stack closes up into its front snip first.
-            pin.deck?.paintBehind(c, box, 1f - seg(ms, 0f, LIFT * 0.7f))
-            pic(c, x, y, w, h, mix(pin.corner, rad, e))
+            pin.deck?.paintBehind(c, box, 1f - seg(ms, 0f, lift * 0.7f))
+            pic(c, x, y, w, h, mix(pin.corner, rad, e), mix(pin.state.alpha, 1f, e))
         } else {
-            val t = seg(ms, LIFT, landsAt)
+            val t = seg(ms, lift, landsAt)
             val k = max(0f, ms - landsAt) / 1000f
             when (style) {
                 HUG -> hug(c, t, k)
@@ -235,9 +239,10 @@ internal class SaveFx(
     private fun fold(c: Canvas, t: Float, k: Float) {
         bubble(c, if (t >= 1f) seg(k, 0f, 0.26f) else 0f, if (t >= 1f) pop(k) else 1f)
         if (t >= 1f) return
-        val a = io(seg(t, 0f, 0.36f))
-        val b = io(seg(t, 0.36f, 0.78f))
-        val d = into(seg(t, 0.36f, 1f))
+        val at = ms - lift
+        val a = io(at / times.first)
+        val b = io((at - times.first) / times.second)
+        val d = into((at - times.start) / times.fall)
         val hw = w0 / 2f
         val hh = h0 / 2f
         val z = mix(1f, min(1f, 1.05f * br / max(hw, hh)), d)
