@@ -557,14 +557,15 @@ internal class Deck(private val svc: KeeperService, cards: List<Pin>) {
             for (i in 0 until n) {
                 val on = DeckMath.lit(i, p, n)
                 val off = i - (n - 1) / 2f
+                val gap = DeckMath.lerp(dots, step, e)
                 if (e < 1f) {
                     fill.color = with(g.ink, a * (1f - e) * (0.35f + 0.65f * on))
-                    c.drawCircle(cx + off * DeckMath.lerp(dots, step, e), box.centerY(), min(dots * 0.27f, 2.1f * density) * (1f + 0.4f * on), fill)
+                    c.drawCircle(cx + off * gap, box.centerY(), min(dots * 0.27f, 2.1f * density) * (1f + 0.4f * on), fill)
                 }
                 if (e > 0f) {
-                    val th = (30f + 7f * on) * density * (0.6f + 0.4f * e)
-                    val tw = min(step - 3f * density, 26f * density) * (0.6f + 0.4f * e) * (1f + 0.14f * on)
-                    val x = cx + off * step
+                    val th = (30f + 7f * on) * density * (0.35f + 0.65f * e)
+                    val tw = min(gap * 0.88f, 26f * density) * (1f + 0.12f * on)
+                    val x = cx + off * gap
                     cell.set(x - tw / 2f, box.centerY() - th / 2f, x + tw / 2f, box.centerY() + th / 2f)
                     val cr = min(6f * density, tw / 2f)
                     pic.alpha = (255 * a * e * (0.55f + 0.45f * on)).roundToInt()

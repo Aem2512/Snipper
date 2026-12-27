@@ -82,7 +82,7 @@ internal fun KeeperService.pinStack(files: List<File>, from: List<RectF>) {
             Triple(st, b, r)
         }
         main.post {
-            if (instance !== this || !enabled()) return@post
+            if (KeeperService.instance !== this || !enabled()) return@post
             if (!Prefs.on(this, Prefs.KEEP_OLD)) closeAll()
             val new = loaded.take(max(0, KeeperService.MAX_PINS - pins.size)).map { (st, b, r) ->
                 Pin(this, b, st).also {
