@@ -126,6 +126,7 @@ internal class HistoryTray(
             finish()
             return
         }
+        svc.stage.warm()   // picked snips fly from here to the middle of the screen
         stayOpen()
         if (!move) return
         // Grows out of the status bar, from a soft blur into sharp glass.

@@ -32,7 +32,8 @@ Copy a verification code from one app and type it into another, keep a recipe on
 
 **Snips**
 - Drag to move (flick it and it glides), pinch to resize, double-tap to go back to the snipped size
-- While dragging, drop the snip on Save (saves and closes), QR or Close at the bottom of the screen
+- While dragging, drop the snip on Trash, QR or Save (saves and closes, with six animations) at the bottom of the screen
+- Stacks: hold a snip over another to stack them. Tap for the next one, or slide along the dots under the stack to go to any
 - Long-press for the menu: copy, save (keeps the snip), share, original size, opacity and click-through
 - Click-through mode lets touches pass to the app underneath
 - Keep the snip on the red ✕ for a moment to close every snip at once
@@ -55,7 +56,7 @@ Copy a verification code from one app and type it into another, keep a recipe on
 **And more**
 - Screenshot delay, copy to clipboard after each snip, and the choice to keep or replace old snips
 - History of past snips with a limit and a delete button
-- Live History: after a snip, your recent snips stay in the status bar as a live activity (Android 16 and later); tap it to swipe through them and bring one back
+- Live Activity (Android 16 and later): your recent snips in the status bar; tap to swipe through them, bring one back, or pick several and stack them
 - In-app updates from GitHub releases, verified against Snipper's signing key
 - Settings backup, import and reset, and a global Enabled switch
 

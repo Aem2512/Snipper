@@ -447,7 +447,7 @@ class KeeperService : AccessibilityService() {
         val id = pin.state.id
         io.execute { store.deleteImage(id) }
         // The rest of its stack closes up: the next snip comes to the front, where this one was.
-        if (pin.state.stack != null) pin.deck?.removed(pin)
+        pin.deck?.removed(pin)
         saveStates()
     }
 

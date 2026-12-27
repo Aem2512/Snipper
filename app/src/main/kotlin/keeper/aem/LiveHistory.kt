@@ -57,7 +57,7 @@ object LiveHistory {
         }
         try {
             nm(c).createNotificationChannel(
-                NotificationChannel(CHANNEL, "Live History", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(CHANNEL, "Live Activity", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Your recent snips in the status bar after you take one. Silent."
                     setSound(null, null)
                     enableVibration(false)
